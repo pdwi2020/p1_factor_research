@@ -1,0 +1,113 @@
+from __future__ import annotations
+
+import pandas as pd
+from pandas.testing import assert_frame_equal
+
+from p1 import universe_source
+
+
+def test_normalize_tickers() -> None:
+    tickers = [" brk.b ", "AAPL", "BRK.B", " msft ", ""]
+
+    normalized = universe_source.normalize_tickers(tickers)
+
+    assert normalized == ["BRK-B", "AAPL", "MSFT"]
+
+
+def test_fetch_sp500_parsed(monkeypatch) -> None:
+    columns = pd.MultiIndex.from_tuples(
+        [
+            ("Ticker symbol", "Symbol"),
+            ("Security", "Security"),
+            ("GICS", "GICS Sector"),
+        ]
+    )
+    fake_table = pd.DataFrame(
+        [
+            ["BRK.B", "Berkshire Hathaway", "Financials"],
+            ["MSFT", "Microsoft", "Information Technology"],
+        ],
+        columns=columns,
+    )
+
+    monkeypatch.setattr(universe_source.pd, "read_html", lambda _: [fake_table])
+
+    result = universe_source.fetch_sp500_from_wikipedia()
+
+    assert result.columns.tolist() == ["ticker", "name", "sector", "weight_pct", "shares"]
+    assert result["ticker"].tolist() == ["BRK-B", "MSFT"]
+    assert result["name"].tolist() == ["Berkshire Hathaway", "Microsoft"]
+    assert result["weight_pct"].isna().all()
+    assert result["shares"].isna().all()
+
+
+def test_fetch_iwv_parsed(monkeypatch) -> None:
+    payload = "\n".join(
+        [
+            "meta1",
+            "meta2",
+            "meta3",
+            "meta4",
+            "meta5",
+            "meta6",
+            "meta7",
+            "meta8",
+            "meta9",
+            "Ticker,Name,Sector,Asset Class,Weight (%),Shares",
+            "AAPL,Apple Inc,Information Technology,Equity,3.5,100",
+            ",Missing,Information Technology,Equity,1.0,50",
+            "BIL,Cash Placeholder,Cash and/or Derivatives,Cash,0.2,10",
+            "MSFT,Microsoft Corp,Information Technology,Equity,2.8,80",
+        ]
+    )
+
+    class FakeResponse:
+        status_code = 200
+        text = payload
+
+    monkeypatch.setattr(universe_source.requests, "get", lambda *args, **kwargs: FakeResponse())
+
+    result = universe_source.fetch_ishares_iwv_holdings()
+
+    assert result.to_dict(orient="records") == [
+        {
+            "ticker": "AAPL",
+            "name": "Apple Inc",
+            "sector": "Information Technology",
+            "weight_pct": 3.5,
+            "shares": 100,
+        },
+        {
+            "ticker": "MSFT",
+            "name": "Microsoft Corp",
+            "sector": "Information Technology",
+            "weight_pct": 2.8,
+            "shares": 80,
+        },
+    ]
+
+
+def test_get_universe_fallback_to_sp500(monkeypatch, caplog) -> None:
+    expected = pd.DataFrame(
+        [
+            {
+                "ticker": "AAPL",
+                "name": "Apple Inc",
+                "sector": "Information Technology",
+                "weight_pct": float("nan"),
+                "shares": float("nan"),
+            }
+        ]
+    )
+
+    def _raise() -> pd.DataFrame:
+        raise RuntimeError("IWV holdings HTTP 500")
+
+    monkeypatch.setattr(universe_source, "fetch_ishares_iwv_holdings", _raise)
+    monkeypatch.setattr(universe_source, "fetch_sp500_from_wikipedia", lambda: expected)
+
+    with caplog.at_level("WARNING"):
+        result = universe_source.get_universe(source="iwv", fallback=True)
+
+    assert_frame_equal(result, expected)
+    assert "falling back to S&P 500" in caplog.text

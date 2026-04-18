@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+import pandas as pd
+
+if __package__ in {None, ""}:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from p1.panel import build_price_panel, load_panel
+from p1.universe_source import get_universe, normalize_tickers
+from p1.yf_resilient import ResilientYFinance
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Build a Russell-3000-sized price panel with resilient yfinance.")
+    parser.add_argument("--source", choices=["iwv", "sp500"], default="iwv")
+    parser.add_argument("--start", required=True)
+    parser.add_argument("--end", required=True)
+    parser.add_argument("--cache-dir", required=True, type=Path)
+    parser.add_argument("--out-dir", required=True, type=Path)
+    parser.add_argument("--max-tickers", type=int, default=None)
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Accepted for orchestration compatibility; cached downloads are always reused from cache-dir.",
+    )
+    return parser.parse_args()
+
+
+def _normalize_universe_rows(universe: pd.DataFrame) -> pd.DataFrame:
+    rows: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for record in universe.to_dict(orient="records"):
+        normalized = normalize_tickers([record.get("ticker", "")])
+        if not normalized:
+            continue
+        ticker = normalized[0]
+        if ticker in seen:
+            continue
+        seen.add(ticker)
+        record["ticker"] = ticker
+        rows.append(record)
+    return pd.DataFrame(rows, columns=universe.columns)
+
+
+def main() -> int:
+    args = _parse_args()
+    started = time.perf_counter()
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    universe = _normalize_universe_rows(get_universe(source=args.source))
+    universe.to_csv(args.out_dir / "universe.csv", index=False)
+
+    tickers = universe["ticker"].tolist()
+    if args.max_tickers is not None:
+        tickers = tickers[: args.max_tickers]
+
+    client = ResilientYFinance(
+        cache_dir=args.cache_dir,
+        per_host_rate_limit_sec=0.8,
+        max_retries=10,
+    )
+
+    result = build_price_panel(
+        tickers=tickers,
+        start=args.start,
+        end=args.end,
+        resilient_client=client,
+        parquet_out=args.out_dir,
+    )
+    long_panel, _ = load_panel(args.out_dir)
+
+    requested = result["stats"]["requested"]
+    successful = result["stats"]["successful"]
+    failed = result["stats"]["failed"]
+    success_rate = (successful / requested) if requested else 0.0
+    elapsed_sec = time.perf_counter() - started
+
+    print("PANEL BUILD REPORT")
+    print(f"universe_source: {args.source}")
+    print(f"tickers_requested: {requested}")
+    print(f"tickers_succeeded: {successful}")
+    print(f"tickers_failed: {failed}")
+    print(f"elapsed_sec: {elapsed_sec:.2f}")
+    print(f"panel_rows: {len(long_panel)}")
+    print(f"date_range: {args.start} -- {args.end}")
+
+    if success_rate < 0.90:
+        print("PANEL_DEGRADED", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
