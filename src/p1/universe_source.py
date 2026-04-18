@@ -72,10 +72,13 @@ def fetch_ishares_iwv_holdings() -> pd.DataFrame:
         raise RuntimeError(f"IWV holdings parse failed: {exc}") from exc
 
     holdings.columns = [str(column).strip() for column in holdings.columns]
-    required = {"Ticker", "Name", "Sector", "Asset Class", "Weight (%)", "Shares"}
-    missing = required.difference(holdings.columns)
+    shares_column = next((column for column in ("Quantity", "Shares") if column in holdings.columns), None)
+    required = {"Ticker", "Name", "Sector", "Asset Class", "Weight (%)"}
+    missing = sorted(required.difference(holdings.columns))
+    if shares_column is None:
+        missing.append("Quantity or Shares")
     if missing:
-        raise RuntimeError(f"IWV holdings schema mismatch: missing columns {sorted(missing)}")
+        raise RuntimeError(f"IWV holdings schema mismatch: missing columns {missing}")
 
     asset_class = holdings["Asset Class"].astype("string").fillna("").str.strip()
     ticker = holdings["Ticker"].astype("string").fillna("").str.strip()
@@ -87,7 +90,7 @@ def fetch_ishares_iwv_holdings() -> pd.DataFrame:
             "name": filtered["Name"].astype("string").fillna("").str.strip(),
             "sector": filtered["Sector"].astype("string").fillna("").str.strip(),
             "weight_pct": pd.to_numeric(filtered["Weight (%)"], errors="coerce"),
-            "shares": pd.to_numeric(filtered["Shares"], errors="coerce"),
+            "shares": pd.to_numeric(filtered[shares_column], errors="coerce"),
         },
         columns=UNIVERSE_COLUMNS,
     ).reset_index(drop=True)
@@ -95,7 +98,12 @@ def fetch_ishares_iwv_holdings() -> pd.DataFrame:
 
 def fetch_sp500_from_wikipedia() -> pd.DataFrame:
     """Fetch and normalise the S&P 500 constituents table from Wikipedia."""
-    tables = pd.read_html(SP500_WIKI_URL)
+    response = requests.get(
+        SP500_WIKI_URL,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; p1-factor-research/1.0)"},
+        timeout=30,
+    )
+    tables = pd.read_html(io.StringIO(response.text))
     if not tables:
         raise RuntimeError("S&P 500 source returned no tables")
 

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import io
+
 import pandas as pd
 from pandas.testing import assert_frame_equal
 
@@ -29,11 +31,32 @@ def test_fetch_sp500_parsed(monkeypatch) -> None:
         ],
         columns=columns,
     )
+    captured: dict[str, object] = {}
 
-    monkeypatch.setattr(universe_source.pd, "read_html", lambda _: [fake_table])
+    class FakeResponse:
+        text = "<table><tr><td>fake</td></tr></table>"
+
+    def fake_get(url: str, headers: dict[str, str] | None = None, **kwargs) -> FakeResponse:
+        captured["url"] = url
+        captured["headers"] = headers or {}
+        captured["kwargs"] = kwargs
+        return FakeResponse()
+
+    def fake_read_html(source) -> list[pd.DataFrame]:
+        captured["source"] = source
+        return [fake_table]
+
+    monkeypatch.setattr(universe_source.requests, "get", fake_get)
+    monkeypatch.setattr(universe_source.pd, "read_html", fake_read_html)
 
     result = universe_source.fetch_sp500_from_wikipedia()
 
+    assert captured["url"] == universe_source.SP500_WIKI_URL
+    assert captured["headers"] == {
+        "User-Agent": "Mozilla/5.0 (compatible; p1-factor-research/1.0)"
+    }
+    assert isinstance(captured["source"], io.StringIO)
+    assert captured["source"].getvalue() == FakeResponse.text
     assert result.columns.tolist() == ["ticker", "name", "sector", "weight_pct", "shares"]
     assert result["ticker"].tolist() == ["BRK-B", "MSFT"]
     assert result["name"].tolist() == ["Berkshire Hathaway", "Microsoft"]
@@ -42,34 +65,7 @@ def test_fetch_sp500_parsed(monkeypatch) -> None:
 
 
 def test_fetch_iwv_parsed(monkeypatch) -> None:
-    payload = "\n".join(
-        [
-            "meta1",
-            "meta2",
-            "meta3",
-            "meta4",
-            "meta5",
-            "meta6",
-            "meta7",
-            "meta8",
-            "meta9",
-            "Ticker,Name,Sector,Asset Class,Weight (%),Shares",
-            "AAPL,Apple Inc,Information Technology,Equity,3.5,100",
-            ",Missing,Information Technology,Equity,1.0,50",
-            "BIL,Cash Placeholder,Cash and/or Derivatives,Cash,0.2,10",
-            "MSFT,Microsoft Corp,Information Technology,Equity,2.8,80",
-        ]
-    )
-
-    class FakeResponse:
-        status_code = 200
-        text = payload
-
-    monkeypatch.setattr(universe_source.requests, "get", lambda *args, **kwargs: FakeResponse())
-
-    result = universe_source.fetch_ishares_iwv_holdings()
-
-    assert result.to_dict(orient="records") == [
+    expected = [
         {
             "ticker": "AAPL",
             "name": "Apple Inc",
@@ -85,6 +81,59 @@ def test_fetch_iwv_parsed(monkeypatch) -> None:
             "shares": 80,
         },
     ]
+
+    for shares_column in ("Quantity", "Shares"):
+        payload = "\n".join(
+            [
+                "meta1",
+                "meta2",
+                "meta3",
+                "meta4",
+                "meta5",
+                "meta6",
+                "meta7",
+                "meta8",
+                "meta9",
+                f"Ticker,Name,Sector,Asset Class,Weight (%),{shares_column}",
+                "AAPL,Apple Inc,Information Technology,Equity,3.5,100",
+                f",Missing,Information Technology,Equity,1.0,50",
+                f"BIL,Cash Placeholder,Cash and/or Derivatives,Cash,0.2,10",
+                "MSFT,Microsoft Corp,Information Technology,Equity,2.8,80",
+            ]
+        )
+
+        class FakeResponse:
+            status_code = 200
+            text = payload
+
+        monkeypatch.setattr(universe_source.requests, "get", lambda *args, **kwargs: FakeResponse())
+
+        result = universe_source.fetch_ishares_iwv_holdings()
+
+        assert result.to_dict(orient="records") == expected
+
+
+def test_fetch_sp500_sets_user_agent(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeResponse:
+        text = "<table><tr><td>fake</td></tr></table>"
+
+    def fake_get(url: str, headers: dict[str, str] | None = None, **kwargs) -> FakeResponse:
+        captured["url"] = url
+        captured["headers"] = headers or {}
+        captured["kwargs"] = kwargs
+        return FakeResponse()
+
+    fake_table = pd.DataFrame([["AAPL", "Apple Inc", "Information Technology"]], columns=["Symbol", "Security", "GICS Sector"])
+
+    monkeypatch.setattr(universe_source.requests, "get", fake_get)
+    monkeypatch.setattr(universe_source.pd, "read_html", lambda _: [fake_table])
+
+    universe_source.fetch_sp500_from_wikipedia()
+
+    assert captured["url"] == universe_source.SP500_WIKI_URL
+    assert "User-Agent" in captured["headers"]
 
 
 def test_get_universe_fallback_to_sp500(monkeypatch, caplog) -> None:
