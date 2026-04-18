@@ -1,0 +1,70 @@
+{
+  "project": "P1 Cross-Sectional Equity Factor Research",
+  "status": "implemented",
+  "references_ingested": [
+    {
+      "id": "lopez-de-prado-2018-afml",
+      "title": "Advances in Financial Machine Learning",
+      "topic": "purged walk-forward validation"
+    },
+    {
+      "id": "bailey-lopez-de-prado-2014-dsr",
+      "title": "The Deflated Sharpe Ratio",
+      "topic": "multiple-testing adjustment"
+    }
+  ],
+  "pipeline": {
+    "data_mode": "real",
+    "factors": [
+      "sue",
+      "accruals"
+    ],
+    "preprocessing": [
+      "winsorize_1_99",
+      "sector_neutralize",
+      "size_neutralize",
+      "cross_sectional_zscore"
+    ],
+    "portfolio": "weekly equal-weight Q5-Q1 long-short",
+    "cost_model": {
+      "halfspread_bps": 5,
+      "slippage_bps": 3,
+      "borrow_cost_annual_bps": 50
+    }
+  },
+  "artifacts": [
+    "results/summary.json",
+    "results/processed_factors.csv",
+    "results/portfolio_returns.csv",
+    "results/cumulative_returns.csv",
+    "results/ic_decay.csv",
+    "docs/alpha_engine_trace/blueprint.json",
+    "docs/alpha_engine_trace/ambiguity_log.md"
+  ],
+  "key_metrics": {
+    "n_assets": 33,
+    "n_observations": 5023,
+    "rank_ic": -0.008244590179538743,
+    "pearson_ic": -0.009880433526305065,
+    "gross_sharpe": -0.008744167692333287,
+    "raw_sharpe": -0.0829043005542088,
+    "net_sharpe": -0.0829043005542088,
+    "max_drawdown": -0.2932938583919832,
+    "deflated_sharpe_ratio": 0.061557339329670016,
+    "fama_macbeth": {
+      "coefficients": {
+        "sue": 0.0002709236780385331,
+        "accruals": -0.0002271718620410283
+      },
+      "t_stats": {
+        "sue": 0.3695822568857242,
+        "accruals": -0.3124509538436922
+      },
+      "n_periods": 153
+    },
+    "average_turnover": 0.18818800247371675,
+    "average_transaction_cost_bps": 1.5055040197897345,
+    "average_borrow_cost_bps": 0.9552947052947054,
+    "total_return": -0.08274652130095217
+  }
+}

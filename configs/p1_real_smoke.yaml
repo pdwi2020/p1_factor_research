@@ -1,0 +1,73 @@
+data_mode: real
+cache_dir: "/Volumes/Crucial X9/data/market_data/p1_smoke_caps"
+results_dir: "/Volumes/Crucial X9/projects/p1_factor_research/results/real_smoke_caps"
+alpha_trace_dir: "/Volumes/Crucial X9/projects/p1_factor_research/docs/alpha_engine_trace/real_smoke_caps"
+
+universe_source: sec_company_tickers_exchange
+universe_source_url: "https://www.sec.gov/files/company_tickers_exchange.json"
+sec_submissions_url_template: "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+sec_companyfacts_url_template: "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+user_agent: "Paritosh Dwivedi p1factorresearch@example.com"
+exchanges:
+  - Nasdaq
+  - NYSE
+  - NYSE American
+
+seed_tickers:
+  - AAPL
+  - MSFT
+  - NVDA
+  - AMZN
+  - GOOGL
+  - META
+  - JPM
+  - XOM
+  - UNH
+  - JNJ
+  - PG
+  - HD
+  - MA
+  - V
+  - COST
+  - WMT
+  - CVX
+  - ABBV
+  - KO
+  - PEP
+  - MRK
+  - ORCL
+  - BAC
+  - ADBE
+  - NFLX
+  - CRM
+  - AMD
+  - CAT
+  - GS
+  - LIN
+  - NEE
+  - TXN
+  - QCOM
+  - IBM
+  - INTU
+
+universe_size: 35
+price_batch_size: 35
+metadata_workers: 8
+snapshot_period: 3mo
+
+min_market_cap_m: 50
+min_price: 5
+min_adtv_m: 1.0
+
+rebal_freq: weekly
+cost_halfspread_bps: 5
+cost_slippage_bps: 3
+borrow_cost_annual_bps: 50
+
+winsorize_pct: [1, 99]
+cv_n_folds: 5
+cv_embargo_weeks: 2
+
+data_start: "2022-01-01"
+data_end: "2024-12-31"
+test_start: "2024-01-01"
