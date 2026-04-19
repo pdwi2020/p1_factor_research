@@ -1,4 +1,4 @@
-.PHONY: install download run test notebook clean
+.PHONY: install download run backtest test notebook clean
 
 SHARED_VENV = /Volumes/Crucial\ X9/alpha_engine/.venv
 PYTHON = $(SHARED_VENV)/bin/python
@@ -16,6 +16,8 @@ download:
 
 run:
 	$(PYTHON) -m p1.pipeline $(P1_CONFIG)
+
+backtest: run
 
 test:
 	$(PYTEST) tests/ -v --cov=src/p1 --cov-report=term-missing

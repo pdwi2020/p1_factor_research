@@ -1,6 +1,8 @@
 # P1 — Cross-Sectional Equity Factor Research
 
-P1 is the first deliverable in the quant-research track: original cross-sectional equity factor research on SUE/PEAD and Sloan accruals, using only free/public data and a reproducible shared-drive environment.
+A reproducible cross-sectional equity factor research pipeline on the Russell-3000 universe with a BARRA-style risk decomposition and an Almgren-Chriss capacity sweep, run end-to-end on free public data.
+
+**Headline result (Week 4, real Russell-3000 panel, 2024-04-19 to 2026-04-17, 1.25M rows)**: 12-1 momentum decile spread produces gross daily Sharpe 0.30, net Sharpe 0.26 (5+2 bps), Newey-West t-stat 0.43, deflated Sharpe 1.00. Variance attribution: style 80.3%, sector 4.4%, specific 15.3%. Capacity exceeds the $1M-$1B sweep ceiling (a sweep-range limitation, not "we have $1B+ capacity"). Full numbers in `memo.md`; artifacts under `results/russell3000_barra_capacity/`.
 
 ## Environment
 
@@ -8,6 +10,15 @@ P1 is the first deliverable in the quant-research track: original cross-sectiona
 - Canonical market-data cache: `/Volumes/Crucial X9/data/market_data/p1`
 - Operational Python version for this phase: `3.14.3`
 - The older root note about `3.11` remains technical debt; it is not the current blocker for P1.
+
+## Reproducibility
+
+- Python: `3.14.3` (shared env at `/Volumes/Crucial X9/alpha_engine/.venv`)
+- Seed: `seed: 42` in `configs/p1_config.yaml` and `configs/p1_real_smoke.yaml`
+- Data: yfinance + iShares IWV (Russell-3000 proxy); Russell-3000 panel cached at `data/panel_russell3000/` (1.25M rows, ~250 MB)
+- Hardware: CPU-only; full Russell-3000 fetch ~35 min on M2; backtest <2 min
+- Entry points: `make run` (full pipeline), `make backtest` (alias of run), `make download` (refresh panel), `make test`
+- Tests: `make test` — 83 passing
 
 ## Commands
 
