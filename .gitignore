@@ -9,3 +9,4 @@ __pycache__/
 results/
 .ipynb_checkpoints/
 .pytest_cache/
+.coverage
