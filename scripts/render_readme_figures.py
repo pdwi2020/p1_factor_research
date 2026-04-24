@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-"""Render README figures from the committed Russell-3000 artifacts.
+"""Render README figures from committed Russell-3000 research artifacts.
 
-The repo's published summary, capacity sweep, and BARRA decomposition live under
-``results/russell3000_barra_capacity``. In this checkout the full price panel is
-committed under ``data/panel_russell3000`` rather than under ``results/``, so the
-script searches ``results/`` first and then falls back to ``data/`` for the raw
-panel needed to recompute signal-level charts.
+The published Russell run stores its machine-written summary, BARRA decomposition,
+and capacity sweep under ``results/russell3000_barra_capacity``. If a full price
+panel is ever committed under ``results/``, the script will use it first. In this
+checkout only the raw Russell panel under ``data/panel_russell3000`` is available,
+so the script falls back there for the momentum, IC, and regime figures.
 """
 
 import json
@@ -104,21 +104,7 @@ def bootstrap_mean_ci(values: pd.Series, rng: np.random.Generator) -> tuple[floa
     return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
 
 
-def discover_price_panel() -> tuple[pd.DataFrame, str]:
-    result_candidates = list(RESULTS_DIR.rglob("panel_adj_close.parquet"))
-    if result_candidates:
-        path = sorted(result_candidates)[0]
-        note = f"Loaded price panel from committed results artifact: {path.relative_to(ROOT)}"
-    else:
-        path = DATA_PANEL_DIR / "panel_adj_close.parquet"
-        note = (
-            "No full price panel is committed under results/, so the script falls back to "
-            f"{path.relative_to(ROOT)} for the raw Russell-3000 history."
-        )
-    if not path.exists():
-        raise FileNotFoundError(f"Could not find a price panel at {path}")
-
-    prices = pd.read_parquet(path)
+def normalize_price_panel(prices: pd.DataFrame) -> pd.DataFrame:
     if not isinstance(prices.index, pd.DatetimeIndex):
         prices.index = pd.to_datetime(prices.index)
     prices.index.name = "date"
@@ -126,7 +112,55 @@ def discover_price_panel() -> tuple[pd.DataFrame, str]:
     prices = prices.sort_index().loc[DATE_START:DATE_END]
     if prices.empty:
         raise ValueError("Price panel is empty after date filtering.")
-    return prices, note
+    return prices
+
+
+def load_wide_price_panel(path: Path) -> pd.DataFrame:
+    return normalize_price_panel(pd.read_parquet(path))
+
+
+def load_long_price_panel(path: Path) -> pd.DataFrame:
+    panel_long = pd.read_parquet(path, columns=["date", "ticker", "adj_close"])
+    wide = panel_long.pivot(index="date", columns="ticker", values="adj_close")
+    return normalize_price_panel(wide)
+
+
+def discover_price_panel() -> tuple[pd.DataFrame, str]:
+    result_wide = sorted(RESULTS_DIR.rglob("panel_adj_close.parquet"))
+    result_long = sorted(RESULTS_DIR.rglob("panel_long.parquet"))
+
+    if result_wide:
+        path = result_wide[0]
+        prices = load_wide_price_panel(path)
+        note = f"Loaded price panel from committed results artifact: {path.relative_to(ROOT)}"
+        return prices, note
+
+    if result_long:
+        path = result_long[0]
+        prices = load_long_price_panel(path)
+        note = f"Loaded price panel from committed long-form results artifact: {path.relative_to(ROOT)}"
+        return prices, note
+
+    wide_fallback = DATA_PANEL_DIR / "panel_adj_close.parquet"
+    long_fallback = DATA_PANEL_DIR / "panel_long.parquet"
+
+    if wide_fallback.exists():
+        prices = load_wide_price_panel(wide_fallback)
+        note = (
+            "No full price panel is committed under results/, so the script falls back to "
+            f"{wide_fallback.relative_to(ROOT)} for the raw Russell-3000 history."
+        )
+        return prices, note
+
+    if long_fallback.exists():
+        prices = load_long_price_panel(long_fallback)
+        note = (
+            "No wide price panel is committed under results/, so the script rebuilds adj-close prices from "
+            f"{long_fallback.relative_to(ROOT)}."
+        )
+        return prices, note
+
+    raise FileNotFoundError("Could not find a committed Russell-3000 price panel under results/ or data/.")
 
 
 def load_capacity_curve() -> pd.DataFrame:
@@ -553,7 +587,7 @@ def main() -> int:
     curve = load_capacity_curve()
     prices, panel_note = discover_price_panel()
 
-    signal, gross, turnover, net = compute_strategy_returns(prices)
+    signal, gross, _turnover, net = compute_strategy_returns(prices)
     risk_pct = load_risk_percentages(summary)
     ic_decay = compute_ic_decay(prices, signal)
     regime_stats, regime_note = compute_regime_stats(prices, gross, net)

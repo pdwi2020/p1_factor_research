@@ -204,3 +204,20 @@ The BARRA decomposition is similarly useful because it shows what kind of risk t
 Capacity should be interpreted with the same caution. The Almgren-Chriss style sweep did not locate a break-even AUM within the existing $1M to $1B log-spaced grid; net alpha remained positive at the ceiling, so this is a limitation of the sweep range rather than evidence that the strategy cleanly supports more than $1B. That result is directionally useful but not production-grade. The current estimate assumes a constant participation-rate style liquidity mapping and compresses trading into a single reduced-form impact curve. It does not yet model name-level scheduling, crowding, intraday seasonality, or endogenous turnover changes as capital scales. In other words, the output is a disciplined first benchmark for “how quickly does edge erode under a simple impact assumption,” not a final statement of deployable capacity.
 
 The main result of Week 4 is therefore operational as much as economic. We now have a Russell-3000 panel on disk, a reusable runner that pushes that panel through a BARRA-style risk decomposition and a capacity report, artifact outputs in `results/russell3000_barra_capacity/`, and memo text that is tied to machine-written summary files rather than hand-entered placeholders. That closes an important loop in the project. The next step is not to overclaim from two years of price-only history, but to extend the same universe with point-in-time fundamentals so the broader factor zoo can be tested on the same real panel and compared on equal footing.
+
+## Week 2 — multi-factor zoo survivors
+Of 5 factors tested on the Russell-3000 2-year panel, 0 survive Bonferroni and 0 survive BH at FDR=0.10.
+
+Only 2 factors were computable on the current price-only Russell panel: `momentum_12_1` and `bab`. `sue_pead`, `sloan_accruals`, and `qmj` were skipped because no real `earnings.parquet`, `balance_sheet.parquet`, or `income_stmt.parquet` caches were present in-repo, so they were conservatively treated as non-survivors in the multiple-testing screen.
+
+| Factor | Status | Gross Sharpe | Net Sharpe | IC | NW t-stat | Deflated Sharpe | p-value | Bonferroni | BH |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |
+| `momentum_12_1` | computed | 0.30 | 0.26 | 0.0177 | 0.43 | 1.00 | 0.3333 | ✗ | ✗ |
+| `sue_pead` | skipped: missing earnings inputs | — | — | — | — | — | 1.0000 | ✗ | ✗ |
+| `sloan_accruals` | skipped: missing balance-sheet inputs | — | — | — | — | — | 1.0000 | ✗ | ✗ |
+| `bab` | computed | -1.15 | -1.16 | 0.0083 | -1.75 | 0.00 | 0.9601 | ✗ | ✗ |
+| `qmj` | skipped: missing income-statement inputs | — | — | — | — | — | 1.0000 | ✗ | ✗ |
+
+Momentum stayed aligned with the Week 1 baseline at gross Sharpe `0.2987`, Newey-West t-stat `0.4308`, and deflated Sharpe `0.99995`. Its IC decay remained modestly positive across `1d/5d/21d/63d = 0.0177/0.0188/0.0190/0.0223`, while BAB decayed from `0.0083` at `1d` to negative by `5d`, `21d`, and `63d`.
+
+The caveat is unchanged and should be taken literally: the Russell-3000 live panel still covers only `2024-04-19` to `2026-04-17`, which is a short window for a five-factor zoo. A deflated Sharpe around `1.0` is still at the edge of plausibility rather than strong evidence of a durable edge, and the skipped fundamentals-based factors need real point-in-time accounting data before this survivor panel becomes economically informative.
