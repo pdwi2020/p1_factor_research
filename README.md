@@ -245,3 +245,25 @@ That is why the regime chart uses an equal-weight Russell proxy and why the `252
 ## License
 
 MIT. See `LICENSE`.
+
+## Data Sources
+
+All data sourced from the X9 DuckDB catalog at `/Volumes/Crucial X9/data/catalog.duckdb`.
+
+| View | Description | Size |
+|---|---|---|
+| `equities_ohlcv_1m` | US equities 1-min OHLCV (1992–2025) | 129 GB |
+| `ff_famafrench_ff5_daily` | Fama-French 5 factors (daily) | — |
+| `russell3000_universe` | Russell 3000 constituents | — |
+
+**Local loader**: `data/x9_loader.py`
+```python
+from data.x9_loader import load_equities_panel, load_ff5
+panel = load_equities_panel(start="2020-01-01", end="2025-12-31")
+ff5   = load_ff5()
+```
+
+Run full backtest on X9 data:
+```bash
+make backtest-full
+```
