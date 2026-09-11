@@ -178,9 +178,9 @@ The crash table reports cumulative net return and maximum drawdown for
 - 2020-11-01 through 2020-11-30;
 - calendar year 2022.
 
-It also reports all three variants on the ten worst daily gross-return dates
-of `raw_unscaled_monthly` in the test window. Those dates are fixed by the raw
-series before inspecting the other variants.
+It also reports all three variants on the ten worst daily French WML return
+dates in the test window. Those dates are fixed by the external WML series
+before inspecting the strategy variants.
 
 ## Context zoo
 
