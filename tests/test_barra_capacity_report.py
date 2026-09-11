@@ -65,6 +65,12 @@ def test_run_barra_capacity_report_smoke(tmp_path) -> None:
         assert (out_dir / name).exists()
     summary = json.loads((out_dir / "summary.json").read_text())
     assert isinstance(summary["risk_attribution_pct"], dict)
+    assert summary["n_live"] == 10
+    assert summary["live_start"] == "2024-03-12"
+    assert "gross_annualized_sharpe" in summary
+    assert "net_annualized_sharpe" in summary
+    assert "gross_sharpe" not in summary
+    assert "net_sharpe" not in summary
     assert "## Russell-3000 risk decomposition and capacity" in memo_path.read_text()
 
 

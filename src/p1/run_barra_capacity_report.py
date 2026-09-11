@@ -152,7 +152,8 @@ def _portfolio_timeseries(weights: pd.Series, forward_returns: pd.Series) -> tup
     gross = (weight_wide * return_wide).sum(axis=1, min_count=1).fillna(0.0).rename("gross_return")
     turnover = (0.5 * weight_wide.diff().abs().sum(axis=1)).fillna(0.5 * weight_wide.abs().sum(axis=1)).rename("turnover")
     net = (gross - turnover * 0.0007).rename("net_return")
-    return gross, turnover, net
+    live = weight_wide.ne(0.0).any(axis=1)
+    return gross.loc[live], turnover.loc[live], net.loc[live]
 def _risk_decomposition(model: BARRAStyleRiskModel, exposures: pd.DataFrame, weights: pd.Series) -> pd.DataFrame:
     state = getattr(model, "_state", None)
     if state is None:
@@ -218,8 +219,8 @@ def _summary_risk_pct(risk_decomp: pd.DataFrame) -> dict[str, float]:
 def _fill_section(summary: dict[str, object]) -> str:
     replacements = {
         "date_range": str(summary["date_range"]),
-        "gross_sharpe": f"{summary['gross_sharpe']:.2f}",
-        "net_sharpe": f"{summary['net_sharpe']:.2f}",
+        "gross_sharpe": f"{summary['gross_annualized_sharpe']:.2f}",
+        "net_sharpe": f"{summary['net_annualized_sharpe']:.2f}",
         "alpha_t_stat": f"{summary['alpha_t_stat']:.2f}",
         "probabilistic_sharpe_ratio": f"{summary['probabilistic_sharpe_ratio']:.2f}",
         "ic_decay_days": f"{int(summary['ic_decay_days'])}",
@@ -266,9 +267,9 @@ def run_report(
     gross_sharpe = sharpe_ratio(gross_returns, freq=252)
     net_sharpe = sharpe_ratio(clean_net, freq=252) if not clean_net.empty else 0.0
     summary = {
-        "alpha_sharpe": float(gross_sharpe),
-        "gross_sharpe": float(gross_sharpe),
-        "net_sharpe": float(net_sharpe),
+        "alpha_annualized_sharpe": float(gross_sharpe),
+        "gross_annualized_sharpe": float(gross_sharpe),
+        "net_annualized_sharpe": float(net_sharpe),
         "alpha_t_stat": float(_newey_west_mean_tstat(clean_net.to_numpy(dtype=float), 5)) if len(clean_net) > 1 else 0.0,
         "probabilistic_sharpe_ratio": float(deflated_sharpe_ratio(clean_net, n_trials=1)),
         "ic_decay_days": ic_decay_days,
@@ -279,6 +280,8 @@ def run_report(
         else 1.0,
         "bonferroni_threshold_5pct": float(bonferroni_threshold(0.05, 1)),
         "date_range": f"{prices.index.min().date()} -- {prices.index.max().date()}",
+        "live_start": gross_returns.index.min().date().isoformat(),
+        "n_live": int(len(gross_returns)),
         "tickers": int(len(prices.columns)),
     }
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -296,8 +299,10 @@ def run_report(
     print(f"tickers: {summary['tickers']}")
     print(f"date_range: {summary['date_range']}")
     print("alpha: 12-1 momentum, decile spread, daily rebalance, equal weight")
-    print(f"gross_sharpe: {summary['gross_sharpe']:.2f}")
-    print(f"net_sharpe: {summary['net_sharpe']:.2f} (after 5 bps + 2 bps slippage)")
+    print(f"live_start: {summary['live_start']}")
+    print(f"n_live: {summary['n_live']}")
+    print(f"gross_annualized_sharpe: {summary['gross_annualized_sharpe']:.2f}")
+    print(f"net_annualized_sharpe: {summary['net_annualized_sharpe']:.2f} (after 5 bps + 2 bps slippage)")
     print(f"probabilistic_sharpe_ratio: {summary['probabilistic_sharpe_ratio']:.2f}")
     print(f"t_stat (Newey-West, lag=5): {summary['alpha_t_stat']:.2f}")
     print(
