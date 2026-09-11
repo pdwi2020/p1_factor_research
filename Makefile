@@ -1,4 +1,4 @@
-.PHONY: install test lint download french panel panel-long baseline figures reproduce clean
+.PHONY: install test lint download french panel panel-long survivorship baseline figures reproduce clean
 
 PYTHON ?= python3
 P1_CONFIG ?= configs/p1_config.yaml
@@ -53,6 +53,12 @@ panel-long:
 		--out-dir "$(PANEL_LONG_DIR)" \
 		--strict-universe \
 		--resume
+
+survivorship:
+	$(PYTHON) -m p1.survivorship_bound \
+		--panel-dir "$(PANEL_LONG_DIR)" \
+		--french-dir "$(FRENCH_DIR)" \
+		--out-dir "$(PUBLISHED_DIR)"
 
 baseline:
 	$(PYTHON) -m p1.run_barra_capacity_report \
