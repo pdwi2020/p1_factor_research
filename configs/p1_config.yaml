@@ -1,7 +1,7 @@
 data_mode: real
-cache_dir: "/Volumes/Crucial X9/data/market_data/p1"
-results_dir: "/Volumes/Crucial X9/projects/p1_factor_research/results"
-alpha_trace_dir: "/Volumes/Crucial X9/projects/p1_factor_research/docs/alpha_engine_trace"
+cache_dir: market_data/p1
+results_dir: .
+alpha_trace_dir: docs/alpha_engine_trace
 
 universe_source: sec_company_tickers_exchange
 universe_source_url: "https://www.sec.gov/files/company_tickers_exchange.json"

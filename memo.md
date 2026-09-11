@@ -30,13 +30,13 @@ The production implementation uses only free/public sources:
 - Earnings dates and analyst EPS estimates: `yfinance` earnings dates endpoint
 - Filing-dated annual statement fields: SEC submissions and companyfacts APIs
 
-The canonical full-scale target configuration remains [`configs/p1_config.yaml`](/Volumes/Crucial%20X9/projects/p1_factor_research/configs/p1_config.yaml): roughly 3,000 US names, 2010 through 2024, cached under `/Volumes/Crucial X9/data/market_data/p1`. That run is now code-complete but still expensive in practice because public endpoints rate-limit aggressively and several stages remain per-ticker rather than batch-native.
+The canonical full-scale target configuration remains [`configs/p1_config.yaml`](configs/p1_config.yaml): roughly 3,000 US names, 2010 through 2024, cached under `data/market_data/p1` by default. That run is now code-complete but still expensive in practice because public endpoints rate-limit aggressively and several stages remain per-ticker rather than batch-native.
 
 The completed live run in this memo used the bounded config below:
 
 - Config: `configs/p1_real_smoke.yaml`
-- Cache root: `/Volumes/Crucial X9/data/market_data/p1_smoke_caps`
-- Results root: `/Volumes/Crucial X9/projects/p1_factor_research/results/real_smoke_caps`
+- Cache root: `data/market_data/p1_smoke_caps`
+- Results root: `results/real_smoke_caps`
 - Date range: January 1, 2022 to December 31, 2024
 - Test start: January 1, 2024
 - Final universe: 33 large-cap names with usable real-data coverage

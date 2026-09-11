@@ -333,7 +333,7 @@ def _write_alpha_trace(config: dict, summary: dict[str, object]) -> None:
             "- Sector labels come from SEC SIC descriptions when available and fall back to `Unknown` otherwise.",
             "- Sloan accruals are filing-dated using SEC companyfacts annual records, which reduces lookahead bias but still depends on companyfacts completeness.",
             "- The pipeline reports Bonferroni-adjusted multiple-testing context for the two implemented factors only; it does not claim broader model-search control outside this repo.",
-            "- The root drive note about Python 3.11 remains technical debt. P1 currently runs on the shared `/Volumes/Crucial X9/alpha_engine/.venv` Python 3.14.3 environment.",
+            "- Python 3.11 or newer is required; local results still depend on public-data coverage and endpoint availability.",
         ]
     )
     (trace_dir / "ambiguity_log.md").write_text(ambiguity_log)
