@@ -129,6 +129,13 @@ def compare_umd(
 ) -> pd.DataFrame:
     """Compare UMD returns at daily and monthly frequencies."""
     replica_monthly = compound_monthly(replica_daily)
+    valid_replica = replica_daily.dropna()
+    valid_french = french_daily.dropna()
+    replica_last_dates = valid_replica.index.to_series().groupby(valid_replica.index.to_period("M")).max()
+    french_last_dates = valid_french.index.to_series().groupby(valid_french.index.to_period("M")).max()
+    shared_months = replica_last_dates.index.intersection(french_last_dates.index)
+    complete_months = shared_months[replica_last_dates.loc[shared_months].ge(french_last_dates.loc[shared_months])]
+    replica_monthly = replica_monthly.loc[replica_monthly.index.to_period("M").isin(complete_months)]
     records = [
         compare_return_series(replica_daily, french_daily, frequency="daily"),
         compare_return_series(replica_monthly, french_monthly, frequency="monthly"),

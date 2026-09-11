@@ -7,6 +7,7 @@ import pytest
 from p1.survivorship_bound import (
     build_umd_weights,
     compare_return_series,
+    compare_umd,
     daily_umd_returns,
     run_survivorship_bound,
 )
@@ -68,6 +69,23 @@ def test_compare_return_series_reports_annualized_gap_and_tracking_error() -> No
     assert result["correlation"] == pytest.approx(1.0)
     assert result["annualized_mean_gap"] == pytest.approx(0.252)
     assert result["tracking_error"] == pytest.approx(0.0, abs=1e-14)
+
+
+def test_compare_umd_excludes_an_incomplete_final_month() -> None:
+    french_dates = pd.date_range("2024-01-02", "2024-03-29", freq="B")
+    replica_dates = french_dates[french_dates <= "2024-03-15"]
+    replica = pd.Series(np.linspace(-0.001, 0.002, len(replica_dates)), index=replica_dates)
+    french_daily = pd.Series(np.linspace(-0.002, 0.003, len(french_dates)), index=french_dates)
+    french_monthly = pd.Series(
+        [0.01, 0.02, -0.01],
+        index=pd.to_datetime(["2024-01-31", "2024-02-29", "2024-03-31"]),
+    )
+
+    comparison = compare_umd(replica, french_daily, french_monthly)
+    monthly = comparison.set_index("frequency").loc["monthly"]
+
+    assert monthly["n_observations"] == 2
+    assert monthly["overlap_end"] == "2024-02-29"
 
 
 def test_run_survivorship_bound_writes_table_and_figure(tmp_path) -> None:
