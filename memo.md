@@ -221,3 +221,16 @@ Three factors were computable in the current local workspace: `momentum_12_1`, `
 Momentum stayed aligned with the corrected baseline at gross Sharpe `0.4429` and Newey-West t-stat `0.4313`. Its five-trial deflated Sharpe is `0.2016`, distinct from the single-trial probabilistic Sharpe reported by the baseline. Momentum IC remains modestly positive across `1d/5d/21d/63d = 0.0177/0.0188/0.0190/0.0223`, while BAB decays from `0.0083` at `1d` to negative by `5d`, `21d`, and `63d`.
 
 The caveat is unchanged and should be taken literally: the Russell-3000 live panel still covers only `2024-04-19` to `2026-04-17`, which is a short window for a five-factor zoo. No factor survives either correction, and the incomplete fundamentals coverage must be resolved before this survivor panel becomes economically informative.
+
+## 2007–2026 survivorship bound
+
+The extended price build uses the current IWV equity basket rather than attempting to reconstruct historical Russell membership. It resolved 2,554 of 2,572 requested names, or 99.3%, and produced 9,065,188 daily rows from January 3, 2007 through April 17, 2026. Annual name coverage rises from 1,373 in 2007 to 2,554 in 2026. The point-in-time liquidity screen requires price of at least `$5` and trailing 20-day average dollar volume of at least `$5M`; 2,092 names pass on the final date.
+
+The comparison portfolio follows a monthly 2x3 UMD construction. Size is split at the cross-sectional median, prior 2–12 month return is split at the 30th and 70th percentiles, each leg is value-weighted, and the small and big winner-minus-loser portfolios are averaged. Formation weights are first used in the next calendar month. Current IWV holding quantities multiplied by historical adjusted prices provide the size-weighting proxy, so this is deliberately a bound rather than an exact reconstruction of the academic portfolio.
+
+| Frequency | Overlap | Correlation | Replica annualized mean | French annualized mean | Annualized mean gap | Tracking error |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Daily | 2008-02-01 to 2026-04-17 | 0.792 | 2.56% | 1.94% | 0.62% | 12.35% |
+| Monthly | 2008-02-29 to 2026-03-31 | 0.745 | 1.42% | 0.83% | 0.59% | 12.02% |
+
+Table note: the annualized mean gap is `current-IWV replica minus French UMD`. The positive gap is interpreted as an estimate of combined survivorship plus universe bias. It is not a pure survivorship estimate and does not identify either component causally. The 0.59% monthly result is the cleaner summary because the replica is formed monthly; the partial April 2026 month is excluded from that comparison.

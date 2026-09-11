@@ -61,6 +61,21 @@ It shows how a standard factor behaves when the surrounding workflow is more ser
 - **Capacity** — Almgren-Chriss style capacity is swept across a log-spaced AUM grid from `$1M` to `$1B`.
 - **Validation stance** — the research panel is price-only, so the README stays within what that dataset can support honestly.
 
+## 2007–2026 survivorship bound
+
+The extended local panel uses the current iShares IWV equity basket and contains 9,065,188 daily rows for 2,554 names from January 3, 2007 through April 17, 2026. Coverage rises from 1,373 names in 2007 to 2,554 in 2026. At each date, eligibility requires an adjusted price of at least `$5` and trailing 20-day average dollar volume of at least `$5M`; 2,092 names pass on the final panel date.
+
+The UMD replica is formed monthly from independent 2x3 sorts: a median size split and 30/70 prior 2–12 month momentum breakpoints. The four winner and loser portfolios are value-weighted, averaged across size groups, and held during the following month.
+
+| Frequency | Overlap | Correlation | Annualized mean gap | Tracking error |
+| --- | --- | ---: | ---: | ---: |
+| Daily | 2008-02-01 to 2026-04-17 | 0.792 | 0.62% | 12.35% |
+| Monthly | 2008-02-29 to 2026-03-31 | 0.745 | 0.59% | 12.02% |
+
+Table note: the annualized mean gap is `current-IWV replica minus French UMD`. It is treated as an estimate of survivorship plus universe bias, not as pure survivorship bias or a causal decomposition. The replica uses current IWV constituents and current fund holding quantities multiplied by historical prices as its size-weighting proxy, which is part of that bound.
+
+![Current-IWV UMD replica versus French UMD](results/published/survivorship_bound.png)
+
 ## Headline Figures
 
 ### Momentum decile spread
@@ -114,6 +129,7 @@ That is a statement about the tested range, not an argument for infinite capacit
 ## What's in the repo
 
 - `data/panel_russell3000/` is the default local location for the ignored Russell-3000 price panel.
+- `data/panel_r3000_2007/` is the ignored location for the extended current-IWV panel and its coverage diagnostics.
 - `results/published/` contains the small published summary, tables, capacity chart, and README figures.
 - `src/p1/` contains the research pipeline for factor construction, panel assembly, risk attribution, and capacity analysis.
 - `tests/` contains offline tests covering data loading, factor logic, metrics, risk, capacity, and pipeline behavior.
@@ -141,6 +157,16 @@ P1_DATA_DIR=./data P1_RESULTS_DIR=./results make reproduce
 
 That command reruns the baseline analysis into `results/published/` and then rebuilds all README figures from the same panel. `make panel` is the separate networked target for downloading a local panel from public sources; `make download` builds the configured fundamental-data cache.
 
+The extended panel and survivorship-bound comparison are separate networked steps:
+
+```bash
+make french
+make panel-long
+make survivorship
+```
+
+`make panel-long` is resumable and writes `build.log`, `coverage_report.json`, `coverage_by_year.csv`, `first_dates.csv`, `first_date_distribution.csv`, and `eligible_count.csv` under `$P1_DATA_DIR/panel_r3000_2007/`. Raw archives and price data remain ignored.
+
 ## Methodology highlights
 
 - **Signal construction** — the factor is intentionally plain: a cross-sectional 12-1 momentum rank with no fundamental overlays.
@@ -155,6 +181,8 @@ That command reruns the baseline analysis into `results/published/` and then reb
 
 - The sample is short.
   The panel runs from `2024-04-19` through `2026-04-17`, which is enough for a realistic first pass but not enough for strong persistence claims.
+- The extended panel is a current-constituent bound.
+  Its 2007–2026 history is built from the current IWV basket, so the comparison with French UMD intentionally combines survivorship and universe bias rather than removing either one.
 - The data is price-only.
   Richer factors such as earnings surprise, accruals, or quality need point-in-time fundamentals that are not part of this price panel.
 - The Newey-West result is weak.
@@ -191,6 +219,8 @@ That command reruns the baseline analysis into `results/published/` and then reb
 |       |-- risk_decomposition.csv
 |       |-- capacity_curve.csv
 |       |-- capacity_curve.png
+|       |-- survivorship_bound.csv
+|       |-- survivorship_bound.png
 |       `-- figures/
 |-- scripts/
 |   |-- render_readme_figures.py
