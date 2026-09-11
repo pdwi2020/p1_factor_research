@@ -28,13 +28,15 @@ if str(SRC_ROOT) not in sys.path:
 
 from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.factors import compute_accruals, compute_quality, compute_sue
-from p1.metrics import _newey_west_mean_tstat, information_coefficient, sharpe_ratio
+from p1.metrics import information_coefficient, newey_west_mean_tstat, sharpe_ratio
 from p1.multiple_testing import benjamini_hochberg, bonferroni_threshold
-from p1.run_barra_capacity_report import _portfolio_timeseries, build_decile_weights, compute_momentum_signal
+from p1.run_barra_capacity_report import build_decile_weights, compute_momentum_signal, portfolio_timeseries
 
 
-RESULTS_BASELINE_DIR = REPO_ROOT / "results" / "russell3000_barra_capacity"
-DEFAULT_OUTPUT_DIR = REPO_ROOT / "results" / "factor_zoo_full"
+DATA_ROOT = Path(os.environ.get("P1_DATA_DIR", REPO_ROOT / "data")).expanduser().resolve()
+RESULTS_ROOT = Path(os.environ.get("P1_RESULTS_DIR", REPO_ROOT / "results")).expanduser().resolve()
+RESULTS_BASELINE_DIR = RESULTS_ROOT / "published"
+DEFAULT_OUTPUT_DIR = RESULTS_ROOT / "factor_zoo_full"
 FACTOR_ORDER = [
     "momentum_12_1",
     "sue_pead",
@@ -44,9 +46,8 @@ FACTOR_ORDER = [
 ]
 IC_HORIZONS = [1, 5, 21, 63]
 BASELINE_FALLBACK = {
-    "gross_sharpe": 0.2987276013596943,
-    "alpha_t_stat": 0.4307709421863707,
-    "deflated_sharpe": 0.9999998288976073,
+    "gross_sharpe": 0.442910656216541,
+    "alpha_t_stat": 0.43125237193031235,
 }
 
 
@@ -123,8 +124,8 @@ def discover_panel_dir(requested: Path | None, logger: logging.Logger) -> Path:
 
     search_roots = [
         RESULTS_BASELINE_DIR,
-        REPO_ROOT / "results",
-        REPO_ROOT / "data",
+        RESULTS_ROOT,
+        DATA_ROOT,
         REPO_ROOT,
     ]
     candidates: list[tuple[tuple[int, int, int], Path]] = []
@@ -323,22 +324,14 @@ def summarize_factor(
     prices: pd.DataFrame,
 ) -> dict[str, object]:
     weights = build_decile_weights(signal)
-    gross_returns, turnover, net_returns = _portfolio_timeseries(weights, one_day_forward_returns)
+    gross_returns, turnover, net_returns = portfolio_timeseries(weights, one_day_forward_returns)
     clean_net = net_returns.dropna()
     gross_sharpe = float(sharpe_ratio(gross_returns, freq=252))
     net_sharpe = float(sharpe_ratio(clean_net, freq=252)) if not clean_net.empty else 0.0
-    t_stat = float(_newey_west_mean_tstat(clean_net.to_numpy(dtype=float), 5)) if len(clean_net) >= 2 else 0.0
+    t_stat = float(newey_west_mean_tstat(clean_net.to_numpy(dtype=float), 5)) if len(clean_net) >= 2 else 0.0
     p_value = float(norm.sf(t_stat))
     ic = float(information_coefficient(signal, one_day_forward_returns)["rank_ic"])
-    dsr = float(
-        deflated_sharpe_ratio(
-            sharpe=net_sharpe,
-            n_trials=len(FACTOR_ORDER),
-            n_obs=max(len(clean_net), 1),
-            skewness=float(clean_net.skew()) if len(clean_net) >= 3 else 0.0,
-            kurtosis=float(clean_net.kurtosis() + 3.0) if len(clean_net) >= 4 else 3.0,
-        )
-    )
+    dsr = float(deflated_sharpe_ratio(clean_net, n_trials=len(FACTOR_ORDER)))
     return {
         "status": "computed",
         "skip_reason": None,
@@ -362,9 +355,10 @@ def load_momentum_baseline() -> dict[str, float]:
     if summary_path.exists():
         payload = json.loads(summary_path.read_text())
         return {
-            "gross_sharpe": float(payload["gross_sharpe"]),
+            "gross_sharpe": float(
+                payload.get("gross_annualized_sharpe", payload.get("gross_sharpe", BASELINE_FALLBACK["gross_sharpe"]))
+            ),
             "alpha_t_stat": float(payload["alpha_t_stat"]),
-            "deflated_sharpe": float(payload["deflated_sharpe"]),
         }
     return BASELINE_FALLBACK.copy()
 
@@ -374,7 +368,6 @@ def validate_momentum(result: dict[str, object], logger: logging.Logger) -> None
     checks = [
         ("gross_sharpe", float(result["gross_sharpe"]), baseline["gross_sharpe"]),
         ("t_stat", float(result["t_stat"]), baseline["alpha_t_stat"]),
-        ("deflated_sharpe", float(result["deflated_sharpe"]), baseline["deflated_sharpe"]),
     ]
     issues = []
     for name, actual, expected in checks:
@@ -389,10 +382,9 @@ def validate_momentum(result: dict[str, object], logger: logging.Logger) -> None
         logger.error(diagnostic)
         raise RuntimeError(diagnostic)
     logger.info(
-        "Momentum sanity check passed against baseline summary: gross_sharpe=%.4f, t_stat=%.4f, deflated_sharpe=%.4f",
+        "Momentum sanity check passed against baseline summary: gross_sharpe=%.4f, t_stat=%.4f",
         float(result["gross_sharpe"]),
         float(result["t_stat"]),
-        float(result["deflated_sharpe"]),
     )
 
 

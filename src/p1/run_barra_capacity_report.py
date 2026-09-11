@@ -125,7 +125,7 @@ def _build_exposures(prices: pd.DataFrame, universe: pd.DataFrame, momentum_sign
     shares = pd.to_numeric(universe.get("shares", pd.Series(index=universe.index, dtype=float)), errors="coerce")
     weight_pct = pd.to_numeric(universe.get("weight_pct", pd.Series(index=universe.index, dtype=float)), errors="coerce")
     cap_proxy = shares.fillna(weight_pct).fillna(1.0).clip(lower=1e-12)
-    returns = prices.pct_change()
+    returns = prices.pct_change(fill_method=None)
     market = returns.mean(axis=1, skipna=True)
     window = min(252, max(len(prices.index) - 10, 20))
     min_periods = min(window, max(10, window // 4))
@@ -140,7 +140,7 @@ def _build_exposures(prices: pd.DataFrame, universe: pd.DataFrame, momentum_sign
     exposures["volatility"] = _stack(volatility, "volatility")
     exposures["momentum"] = momentum_signal.reindex(exposures.index)
     return exposures.sort_index()
-def _portfolio_timeseries(weights: pd.Series, forward_returns: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
+def portfolio_timeseries(weights: pd.Series, forward_returns: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
     weight_wide = weights.unstack("ticker").sort_index().fillna(0.0)
     return_wide = forward_returns.unstack("ticker").sort_index().reindex(index=weight_wide.index, columns=weight_wide.columns)
     gross = (weight_wide * return_wide).sum(axis=1, min_count=1).fillna(0.0).rename("gross_return")
@@ -218,10 +218,10 @@ def run_report(
 ) -> dict[str, object]:
     prices, volume, universe = _load_inputs(panel_dir, universe_csv, start, end)
     momentum = compute_momentum_signal(prices)
-    forward_returns = _stack(prices.pct_change().shift(-1), "return")
+    forward_returns = _stack(prices.pct_change(fill_method=None).shift(-1), "return")
     exposures = _build_exposures(prices, universe, momentum)
     weights = build_decile_weights(momentum)
-    gross_returns, turnover, net_returns = _portfolio_timeseries(weights, forward_returns)
+    gross_returns, turnover, net_returns = portfolio_timeseries(weights, forward_returns)
 
     risk_model = BARRAStyleRiskModel()
     risk_model.fit(forward_returns, exposures)
@@ -243,7 +243,7 @@ def run_report(
         "probabilistic_sharpe_ratio": float(deflated_sharpe_ratio(clean_net, n_trials=1)),
         "first_nonpositive_horizon": first_nonpositive_horizon(decay),
         "average_daily_one_way_turnover": float(turnover.mean()),
-        "break_even_aum_usd": break_even,
+        "break_even_aum_usd": break_even if np.isfinite(break_even) else None,
         "risk_attribution_pct": _summary_risk_pct(risk_decomposition),
         "alpha_pvalue_one_sided": float(one_sided_mean_pvalues(pd.DataFrame({"momentum_net": clean_net}))["momentum_net"])
         if len(clean_net) >= 3
@@ -278,7 +278,10 @@ def run_report(
         f"{{momentum: {risk_pct['momentum']:.1f}%, other_style: {risk_pct['other_style']:.1f}%, "
         f"sector: {risk_pct['sector']:.1f}%, specific: {risk_pct['specific']:.1f}%}}"
     )
-    print(f"break_even_aum_usd: {summary['break_even_aum_usd'] / 1_000_000.0:.2f} M")
+    if summary["break_even_aum_usd"] is None:
+        print("break_even_aum_usd: not reached in tested range")
+    else:
+        print(f"break_even_aum_usd: {summary['break_even_aum_usd'] / 1_000_000.0:.2f} M")
     return summary
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)

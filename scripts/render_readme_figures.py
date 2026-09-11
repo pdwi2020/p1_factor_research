@@ -4,13 +4,14 @@ from __future__ import annotations
 """Render README figures from committed Russell-3000 research artifacts.
 
 The published Russell run stores its machine-written summary, BARRA decomposition,
-and capacity sweep under ``results/russell3000_barra_capacity``. If a full price
+and capacity sweep under ``results/published``. If a full price
 panel is ever committed under ``results/``, the script will use it first. In this
 checkout only the raw Russell panel under ``data/panel_russell3000`` is available,
 so the script falls back there for the momentum, IC, and regime figures.
 """
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -23,10 +24,11 @@ import pandas as pd
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS_DIR = ROOT / "results"
-PUBLISHED_DIR = RESULTS_DIR / "russell3000_barra_capacity"
-OUTPUT_DIR = RESULTS_DIR / "readme_figures"
-DATA_PANEL_DIR = ROOT / "data" / "panel_russell3000"
+RESULTS_DIR = Path(os.environ.get("P1_RESULTS_DIR", ROOT / "results")).expanduser().resolve()
+DATA_DIR = Path(os.environ.get("P1_DATA_DIR", ROOT / "data")).expanduser().resolve()
+PUBLISHED_DIR = RESULTS_DIR / "published"
+OUTPUT_DIR = PUBLISHED_DIR / "figures"
+DATA_PANEL_DIR = DATA_DIR / "panel_russell3000"
 
 DATE_START = "2024-04-19"
 DATE_END = "2026-04-17"
@@ -183,8 +185,10 @@ def load_summary() -> dict[str, object]:
 def load_risk_percentages(summary: dict[str, object]) -> dict[str, float]:
     published = summary.get("risk_attribution_pct")
     if isinstance(published, dict):
+        momentum = float(published.get("momentum", 0.0))
+        other_style = float(published.get("other_style", 0.0))
         return {
-            "style": float(published.get("style", 0.0)),
+            "style": float(published.get("style", momentum + other_style)),
             "sector": float(published.get("sector", 0.0)),
             "specific": float(published.get("specific", 0.0)),
         }
@@ -229,7 +233,7 @@ def build_decile_weights(signal: pd.Series) -> pd.Series:
 def compute_strategy_returns(prices: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series]:
     signal = compute_momentum_signal(prices)
     weights = build_decile_weights(signal)
-    forward_returns = stack_panel(prices.pct_change().shift(-1), "forward_return")
+    forward_returns = stack_panel(prices.pct_change(fill_method=None).shift(-1), "forward_return")
 
     weight_wide = weights.unstack("ticker").sort_index().fillna(0.0)
     return_wide = forward_returns.unstack("ticker").sort_index().reindex(index=weight_wide.index, columns=weight_wide.columns)
@@ -247,7 +251,7 @@ def compute_ic_decay(prices: pd.DataFrame, signal: pd.Series) -> pd.DataFrame:
     clean_signal = signal.dropna()
 
     for horizon in horizons:
-        forward = prices.pct_change(periods=horizon).shift(-horizon)
+        forward = prices.pct_change(periods=horizon, fill_method=None).shift(-horizon)
         forward_series = stack_panel(forward, "forward_return")
         aligned = pd.concat([clean_signal, forward_series], axis=1, join="inner").dropna()
 
@@ -307,7 +311,7 @@ def compute_regime_stats(prices: pd.DataFrame, gross: pd.Series, net: pd.Series)
         source_note = "Regimes use SPY 21-day realized volatility, aggregated to month-end terciles."
     else:
         # SPY is not in the committed Russell panel, so use the equal-weight universe return as a market proxy.
-        market_proxy = prices.pct_change().mean(axis=1, skipna=True)
+        market_proxy = prices.pct_change(fill_method=None).mean(axis=1, skipna=True)
         source_note = (
             "SPY is not present in the committed panel, so regimes use the equal-weight Russell daily return "
             "proxy with month-end 21-day realized-vol terciles. The middle tercile is omitted from the chart."
@@ -357,8 +361,8 @@ def plot_momentum_decile_spread(summary: dict[str, object], gross: pd.Series, ne
     ax.set_xlabel("Date")
     ax.legend(loc="upper left")
 
-    gross_sharpe = float(summary.get("gross_sharpe", annualized_sharpe(gross)))
-    net_sharpe = float(summary.get("net_sharpe", annualized_sharpe(net)))
+    gross_sharpe = float(summary.get("gross_annualized_sharpe", annualized_sharpe(gross)))
+    net_sharpe = float(summary.get("net_annualized_sharpe", annualized_sharpe(net)))
     summary_box = (
         f"Gross daily Sharpe: {gross_sharpe:.2f}\n"
         f"Net daily Sharpe: {net_sharpe:.2f}\n"
@@ -479,7 +483,7 @@ def plot_barra_variance_decomposition(risk_pct: dict[str, float]) -> None:
     fig.text(
         0.01,
         -0.08,
-        "Published decomposition from results/russell3000_barra_capacity/summary.json. Percentages are reported exactly as published: style 80.3%, sector 4.4%, specific 15.3%.",
+        "Published decomposition from results/published/summary.json. Style combines momentum and other style factors; all percentages come from the published run.",
         fontsize=9,
         color=COLORS["slate"],
     )
@@ -548,7 +552,8 @@ def plot_capacity_vs_decay(summary: dict[str, object], curve: pd.DataFrame) -> N
     ax.legend(loc="upper right")
 
     last_row = plot_frame.iloc[-1]
-    break_even = float(summary.get("break_even_aum_usd", float("nan")))
+    break_even_value = summary.get("break_even_aum_usd")
+    break_even = float(break_even_value) if break_even_value is not None else float("nan")
     if np.isfinite(break_even):
         annotation = f"Break-even: ${break_even / 1_000_000:.1f}M"
     else:
@@ -570,7 +575,7 @@ def plot_capacity_vs_decay(summary: dict[str, object], curve: pd.DataFrame) -> N
     fig.text(
         0.01,
         -0.02,
-        "Restaged from results/russell3000_barra_capacity/capacity_curve.csv. Color encodes percent alpha decay along the published AUM sweep.",
+        "Restaged from results/published/capacity_curve.csv. Color encodes percent alpha decay along the published AUM sweep.",
         fontsize=9,
         color=COLORS["slate"],
     )
@@ -592,8 +597,6 @@ def main() -> int:
     ic_decay = compute_ic_decay(prices, signal)
     regime_stats, regime_note = compute_regime_stats(prices, gross, net)
 
-    summary.setdefault("gross_sharpe", annualized_sharpe(gross))
-    summary.setdefault("net_sharpe", annualized_sharpe(net))
     summary.setdefault("break_even_aum_usd", float(curve["break_even_point"].iloc[0]) if "break_even_point" in curve else float("nan"))
 
     plot_momentum_decile_spread(summary, gross, net)

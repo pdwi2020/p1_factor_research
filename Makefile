@@ -1,29 +1,54 @@
-.PHONY: install download run backtest test notebook clean
+.PHONY: install test lint download panel baseline figures reproduce clean
 
-SHARED_VENV = /Volumes/Crucial\ X9/alpha_engine/.venv
-PYTHON = $(SHARED_VENV)/bin/python
-PIP = $(SHARED_VENV)/bin/pip
-PYTEST = $(SHARED_VENV)/bin/pytest
+PYTHON ?= python3
 P1_CONFIG ?= configs/p1_config.yaml
+P1_DATA_DIR ?= $(CURDIR)/data
+P1_RESULTS_DIR ?= $(CURDIR)/results
+PANEL_DIR ?= $(P1_DATA_DIR)/panel_russell3000
+PANEL_CACHE_DIR ?= $(P1_DATA_DIR)/market_data/p1_smoke
+PUBLISHED_DIR ?= $(P1_RESULTS_DIR)/published
+PANEL_SOURCE ?= iwv
+PANEL_START ?= 2024-04-19
+PANEL_END ?= 2026-04-17
 
 export PYTHONPATH := $(CURDIR)/src
+export P1_DATA_DIR
+export P1_RESULTS_DIR
 
 install:
-	$(PIP) install -r requirements.txt
+	$(PYTHON) -m pip install -e '.[dev]'
+
+test:
+	$(PYTHON) -m pytest -q
+
+lint:
+	$(PYTHON) -m ruff check .
 
 download:
 	$(PYTHON) -m p1.data_loader $(P1_CONFIG)
 
-run:
-	$(PYTHON) -m p1.pipeline $(P1_CONFIG)
+panel:
+	$(PYTHON) -m p1.run_russell_factor_panel \
+		--source $(PANEL_SOURCE) \
+		--start $(PANEL_START) \
+		--end $(PANEL_END) \
+		--cache-dir "$(PANEL_CACHE_DIR)" \
+		--out-dir "$(PANEL_DIR)" \
+		--resume
 
-backtest: run
+baseline:
+	$(PYTHON) -m p1.run_barra_capacity_report \
+		--panel-dir "$(PANEL_DIR)" \
+		--universe-csv "$(PANEL_DIR)/universe.csv" \
+		--out-dir "$(PUBLISHED_DIR)" \
+		--start $(PANEL_START) \
+		--end $(PANEL_END)
 
-test:
-	$(PYTEST) tests/ -v --cov=src/p1 --cov-report=term-missing
+figures:
+	$(PYTHON) scripts/render_readme_figures.py
 
-notebook:
-	$(PYTHON) -m jupyter notebook
+reproduce: baseline figures
 
 clean:
-	rm -rf __pycache__ .pytest_cache .coverage htmlcov build dist src/*.egg-info
+	rm -rf .coverage .pytest_cache .ruff_cache build dist htmlcov
+	find src tests scripts -type d -name __pycache__ -prune -exec rm -rf {} +

@@ -6,7 +6,15 @@ __pycache__/
 ._*
 *.parquet
 *.csv
-results/
+results/*
+!results/published/
+results/published/*
+!results/published/*.json
+!results/published/*.csv
+!results/published/*.png
+!results/published/figures/
+results/published/figures/*
+!results/published/figures/*.png
 .ipynb_checkpoints/
 .pytest_cache/
 .coverage
