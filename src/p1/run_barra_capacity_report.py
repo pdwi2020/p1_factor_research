@@ -14,7 +14,7 @@ if __package__ in {None, ""}:
 
 from p1.capacity import estimate_capacity
 from p1.deflated_sharpe import deflated_sharpe_ratio
-from p1.metrics import _newey_west_mean_tstat, ic_decay, sharpe_ratio
+from p1.metrics import _newey_west_mean_tstat, first_nonpositive_horizon, ic_decay, sharpe_ratio
 from p1.multiple_testing import bonferroni_threshold, one_sided_mean_pvalues
 from p1.risk_model import BARRAStyleRiskModel, _prepare_cross_section
 SECTION_HEADER = "## Russell-3000 risk decomposition and capacity"
@@ -223,7 +223,11 @@ def _fill_section(summary: dict[str, object]) -> str:
         "net_sharpe": f"{summary['net_annualized_sharpe']:.2f}",
         "alpha_t_stat": f"{summary['alpha_t_stat']:.2f}",
         "probabilistic_sharpe_ratio": f"{summary['probabilistic_sharpe_ratio']:.2f}",
-        "ic_decay_days": f"{int(summary['ic_decay_days'])}",
+        "ic_decay_days": (
+            str(summary["first_nonpositive_horizon"])
+            if summary["first_nonpositive_horizon"] is not None
+            else "not observed"
+        ),
         "style_pct": f"{summary['risk_attribution_pct']['style']:.1f}",
         "sector_pct": f"{summary['risk_attribution_pct']['sector']:.1f}",
         "specific_pct": f"{summary['risk_attribution_pct']['specific']:.1f}",
@@ -261,8 +265,7 @@ def run_report(
     risk_decomposition = _risk_decomposition(risk_model, exposures, weights)
     capacity_curve = _run_capacity_curve(gross_returns, turnover, volume, prices, weights, out_dir)
     break_even = float(capacity_curve["break_even_point"].iloc[0]) if not capacity_curve.empty else float("nan")
-    decay = ic_decay(momentum, forward_returns, max_lag=21)
-    ic_decay_days = int(next((int(lag) for lag, value in decay.items() if float(value) <= 0.0), int(decay.index.max() if not decay.empty else 0)))
+    decay = ic_decay(momentum, forward_returns)
     clean_net = net_returns.dropna()
     gross_sharpe = sharpe_ratio(gross_returns, freq=252)
     net_sharpe = sharpe_ratio(clean_net, freq=252) if not clean_net.empty else 0.0
@@ -272,7 +275,7 @@ def run_report(
         "net_annualized_sharpe": float(net_sharpe),
         "alpha_t_stat": float(_newey_west_mean_tstat(clean_net.to_numpy(dtype=float), 5)) if len(clean_net) > 1 else 0.0,
         "probabilistic_sharpe_ratio": float(deflated_sharpe_ratio(clean_net, n_trials=1)),
-        "ic_decay_days": ic_decay_days,
+        "first_nonpositive_horizon": first_nonpositive_horizon(decay),
         "break_even_aum_usd": break_even,
         "risk_attribution_pct": _summary_risk_pct(risk_decomposition),
         "alpha_pvalue_one_sided": float(one_sided_mean_pvalues(pd.DataFrame({"momentum_net": clean_net}))["momentum_net"])
@@ -288,6 +291,7 @@ def run_report(
     factor_returns.to_csv(out_dir / "factor_returns.csv", index_label="date")
     risk_decomposition.to_csv(out_dir / "risk_decomposition.csv", index_label="date")
     capacity_curve.to_csv(out_dir / "capacity_curve.csv", index=False)
+    decay.to_csv(out_dir / "ic_decay.csv", index_label="horizon")
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     if memo_path is not None:
         summary = json.loads((out_dir / "summary.json").read_text())

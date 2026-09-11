@@ -61,7 +61,14 @@ def test_run_barra_capacity_report_smoke(tmp_path) -> None:
     )
 
     assert code == 0
-    for name in ["risk_decomposition.csv", "capacity_curve.csv", "capacity_curve.png", "factor_returns.csv", "summary.json"]:
+    for name in [
+        "risk_decomposition.csv",
+        "capacity_curve.csv",
+        "capacity_curve.png",
+        "factor_returns.csv",
+        "ic_decay.csv",
+        "summary.json",
+    ]:
         assert (out_dir / name).exists()
     summary = json.loads((out_dir / "summary.json").read_text())
     assert isinstance(summary["risk_attribution_pct"], dict)
@@ -71,6 +78,7 @@ def test_run_barra_capacity_report_smoke(tmp_path) -> None:
     assert "net_annualized_sharpe" in summary
     assert "gross_sharpe" not in summary
     assert "net_sharpe" not in summary
+    assert summary["first_nonpositive_horizon"] in {1, 5, 21, 63, 126, None}
     assert "## Russell-3000 risk decomposition and capacity" in memo_path.read_text()
 
 

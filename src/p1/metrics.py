@@ -56,14 +56,35 @@ def information_coefficient(signals: pd.DataFrame | pd.Series, forward_returns: 
     }
 
 
-def ic_decay(signals_df: pd.DataFrame | pd.Series, returns_df: pd.DataFrame | pd.Series, max_lag: int = 12) -> pd.Series:
+IC_HORIZONS = (1, 5, 21, 63, 126)
+
+
+def ic_decay(
+    signals_df: pd.DataFrame | pd.Series,
+    returns_df: pd.DataFrame | pd.Series,
+    horizons: tuple[int, ...] = IC_HORIZONS,
+) -> pd.Series:
+    """Measure rank IC against cumulative forward log returns."""
+
     signal_series = _panel_series(signals_df, "signal")
     return_series = _panel_series(returns_df, "forward_return")
-    decay = {}
-    for lag in range(1, max_lag + 1):
-        shifted = return_series.groupby(level="ticker").shift(-lag)
-        decay[lag] = information_coefficient(signal_series, shifted.rename("forward_return"))["rank_ic"]
+    if any(horizon <= 0 for horizon in horizons):
+        raise ValueError("horizons must contain positive integers.")
+
+    log_returns = np.log1p(return_series.unstack("ticker")).replace([np.inf, -np.inf], np.nan)
+    decay: dict[int, float] = {}
+    for horizon in horizons:
+        cumulative = log_returns.rolling(window=horizon, min_periods=horizon).sum().shift(-(horizon - 1))
+        cumulative_forward = cumulative.stack(future_stack=True).rename("forward_return")
+        cumulative_forward.index = cumulative_forward.index.set_names(["date", "ticker"])
+        decay[horizon] = information_coefficient(signal_series, cumulative_forward)["rank_ic"]
     return pd.Series(decay, name="rank_ic_decay")
+
+
+def first_nonpositive_horizon(decay: pd.Series) -> int | None:
+    crossing = pd.Series(decay).dropna()
+    crossing = crossing.loc[crossing <= 0.0]
+    return int(crossing.index[0]) if not crossing.empty else None
 
 
 def fama_macbeth(signals_df: pd.DataFrame | pd.Series, returns_df: pd.DataFrame | pd.Series, newey_west_lags: int = 4) -> dict:

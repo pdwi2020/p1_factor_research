@@ -394,7 +394,7 @@ def run(config_path: str | Path | None = None) -> dict[str, object]:
         ],
         axis=1,
     )
-    overall_ic_decay = ic_decay(usable["signal"], usable["forward_return"], max_lag=12)
+    overall_ic_decay = ic_decay(usable["signal"], usable["forward_return"])
     test_start = pd.Timestamp(config["test_start"])
 
     usable_train = usable.loc[usable.index.get_level_values("date") < test_start]
