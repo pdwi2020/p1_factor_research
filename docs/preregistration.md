@@ -1,0 +1,210 @@
+# Momentum Variant Study Preregistration
+
+## Research question
+
+In US equities from 2007 through April 2026, how do raw, residual, and
+volatility-managed momentum perform after explicit trading costs, a
+current-constituent survivorship bound, out-of-sample selection, and
+multiple-testing correction?
+
+## Hypotheses
+
+- H1: raw 12-1 momentum has positive net Sharpe out of sample.
+- H2: residual momentum beats raw momentum on net Sharpe and crash
+  drawdown.
+- H3: volatility scaling reduces crash drawdowns and raises Sharpe.
+- H4: no variant clears both a Newey-West t-statistic above 3 and a
+  Deflated Sharpe Ratio above 0.95. This is the expected result.
+
+## Fixed trial set
+
+The trial count is fixed at eight. It is the Cartesian product of two
+signals, two scaling choices, and two rebalance frequencies.
+
+| Trial | Signal | Scaling | Rebalance |
+| --- | --- | --- | --- |
+| `raw_unscaled_monthly` | Raw 12-1 | None | Monthly |
+| `raw_unscaled_weekly` | Raw 12-1 | None | Weekly |
+| `raw_scaled_monthly` | Raw 12-1 | Volatility managed | Monthly |
+| `raw_scaled_weekly` | Raw 12-1 | Volatility managed | Weekly |
+| `residual_unscaled_monthly` | Residual momentum | None | Monthly |
+| `residual_unscaled_weekly` | Residual momentum | None | Weekly |
+| `residual_scaled_monthly` | Residual momentum | Volatility managed | Monthly |
+| `residual_scaled_weekly` | Residual momentum | Volatility managed | Weekly |
+
+Value-weighted portfolio legs are a robustness check and are not additional
+trials. The separately reported context zoo is also excluded from the trial
+count.
+
+## Data and sample windows
+
+- Price panel: the Phase 3 current-IWV panel from 2007-01-03 through
+  2026-04-17.
+- Factor data: daily and monthly French research factors and momentum.
+- Selection window: 2008-01-01 through 2016-12-31.
+- Test window: 2017-01-01 through 2026-04-17.
+- Reference AUM for selection and headline tests: `$10,000,000`.
+- Annualization: 252 observations for daily metrics and 12 for monthly
+  metrics.
+
+The investable set is determined independently on each date. A name must
+have an adjusted price of at least `$5` and a trailing 20-observation average
+dollar volume of at least `$5,000,000`. The current IWV constituent list is
+not treated as point-in-time membership. Its difference from French UMD is
+the combined survivorship and universe-bias bound documented in Phase 3.
+
+## Signal definitions and timing
+
+Raw momentum is the log adjusted-price return from `t-252` to `t-21`.
+
+Residual momentum follows a rolling monthly regression for each stock. The
+dependent variable is the stock's monthly return less the monthly risk-free
+rate. The explanatory variables are the French monthly market excess return,
+SMB, and HML factors. Each regression uses at most the trailing 36 months and
+requires at least 24 valid months. The signal is the sum of residuals from
+months `t-12` through `t-2`, divided by their sample standard deviation over
+the same window. A zero residual standard deviation produces a missing
+signal.
+
+Signals observed at the close of date `t` cannot determine holdings until
+the close of the next observed trading date. Returns on date `t+1` therefore
+use weights formed no later than date `t`. Monthly rebalances use the last
+trading date of each month. Weekly rebalances use Friday, or the last trading
+date of that week when Friday is not a trading date. The weekly residual
+variant uses the most recently completed monthly residual signal.
+
+## Portfolio construction
+
+At every rebalance, eligible names with valid signals are ranked
+cross-sectionally. The primary portfolios are equal-weight long the top
+decile and short the bottom decile. Each side has unit notional before any
+volatility multiplier, giving zero net exposure and gross exposure of two.
+Tied ranks use stable ticker order.
+
+The value-weighted robustness portfolios use the same decile membership and
+weight names within each side by the Phase 3 size proxy: current IWV holding
+quantity multiplied by the adjusted price on the formation date.
+
+## Volatility management
+
+The unscaled variant's daily gross WML return is the input to its own scale.
+Realized volatility is its trailing 126-observation sample standard deviation
+multiplied by `sqrt(252)`. The target is 12% annualized volatility and the
+multiplier is capped at `2.0`. A scale measured through close `t` first
+applies to holdings at close `t+1`. Missing scale estimates produce no scaled
+exposure until the 126-observation window is complete.
+
+## Trading costs
+
+Costs are calculated for every name from its own change in portfolio weight.
+All thresholds use information available through the formation date.
+
+- Half-spread: the Corwin-Schultz high-low estimator from daily high and low,
+  floored at zero, followed by a trailing 21-observation mean. The trading
+  charge is absolute weight change multiplied by the estimated half-spread.
+- Impact: `Y * sigma_i * sqrt(Q_i / ADV_i)`, where the reference `Y` is
+  `1.0`, `sigma_i` is trailing 20-observation daily return volatility,
+  `Q_i = AUM * abs(delta weight_i)`, and `ADV_i` is trailing 20-observation
+  average dollar volume. The portfolio charge is absolute weight change
+  multiplied by this impact rate.
+- Borrow: 50 basis points per year on ordinary short notional. The rate is
+  300 basis points per year when trailing ADV is below `$10,000,000` or price
+  is below `$10`. Borrow is divided by 252 and charged daily on each absolute
+  short weight.
+
+Reported turnover is average daily one-way turnover,
+`0.5 * sum(abs(delta weight_i))`. Gross returns are before all three charges;
+net returns are after them.
+
+The cost sensitivity grid contains nine combinations: `Y` in
+`{0.5, 1.0, 2.0}` crossed with a borrow-rate multiplier in
+`{0.5, 1.0, 2.0}`. It is evaluated for the selected variant at `$10,000,000`
+over the test window.
+
+## Selection rule
+
+Selection uses five chronological folds from the 2008–2016 window through
+the existing purged walk-forward splitter. The embargo is 21 trading
+observations, at least four weeks. Each variant is scored by the arithmetic
+mean of its valid fold-level annualized net Sharpes at `$10,000,000`. The
+highest mean score is selected; ties are resolved by the fixed trial order
+above.
+
+All eight variants are reported in the test window. Selection does not remove
+the other seven from any table or correction.
+
+## Metrics and inference
+
+Metrics are computed on live observations only.
+
+- Annualized gross and net Sharpe, using zero as the daily benchmark.
+- Newey-West mean-return t-statistic with lag
+  `floor(4 * (T / 100) ** (2 / 9))`.
+- Net maximum drawdown.
+- Average daily one-way turnover.
+- Net hit rate, defined as the fraction of live net returns above zero.
+- Probabilistic Sharpe Ratio against zero.
+- Deflated Sharpe Ratio with `N = 8`. The benchmark Sharpe uses the variance
+  across the eight full-selection-window per-period Sharpes.
+- A positive-threshold flag for Newey-West `t > 3`.
+- Two-sided p-values from the Newey-West statistic, followed by
+  Benjamini-Hochberg and Benjamini-Yekutieli adjusted p-values across all
+  eight test-window trials. The reported discovery threshold is 10%.
+
+The Sharpe figure uses a 95% asymptotic interval. Its standard error uses the
+same skewness and raw-kurtosis adjustment as the Probabilistic Sharpe Ratio,
+then converts from daily to annualized units.
+
+## Capacity
+
+Capacity is reported for the selected variant as square-root-impact capacity.
+The main grid has 41 geometrically spaced AUM values from `$1,000,000` to
+`$10,000,000,000`. Each row reports annualized net alpha, net Sharpe, total
+cost, long-leg trading cost, short-leg trading cost, and borrow cost.
+
+Break-even AUM is where mean annualized net return reaches zero. The
+half-Sharpe AUM is where net Sharpe reaches half its value at `$1,000,000`.
+Crossings are refined by bisection within the grid bracket until the AUM
+interval is below 1% of its midpoint. If a crossing is not bracketed, its
+value is reported as missing rather than extrapolated.
+
+## Crash analysis
+
+The crash table reports cumulative net return and maximum drawdown for
+`raw_unscaled_monthly`, `raw_scaled_monthly`, and
+`residual_unscaled_monthly` during:
+
+- 2009-03-01 through 2009-05-31;
+- 2020-11-01 through 2020-11-30;
+- calendar year 2022.
+
+It also reports all three variants on the ten worst daily gross-return dates
+of `raw_unscaled_monthly` in the test window. Those dates are fixed by the raw
+series before inspecting the other variants.
+
+## Context zoo
+
+The separate context zoo contains one-month reversal, low volatility/BAB,
+52-week-high proximity, and idiosyncratic volatility. These are not included
+in `N = 8`. Their two-sided Newey-West p-values receive separate BH and BY
+adjustments at 10%.
+
+## Fixed outputs
+
+One research run writes the following derived artifacts under
+`results/published/`:
+
+- `summary.json`;
+- `variants_test.csv`;
+- `variants_selection.csv`;
+- `costs_sensitivity.csv`;
+- `capacity.csv`;
+- `crashes.csv`;
+- `zoo.csv`;
+- cumulative net returns by variant;
+- capacity curve;
+- crash panel;
+- annualized Sharpe with confidence intervals.
+
+Figures must read the saved artifacts and must not contain hard-coded result
+annotations.
