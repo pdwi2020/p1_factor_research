@@ -16,7 +16,7 @@ from p1.capacity import estimate_capacity
 from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.metrics import _newey_west_mean_tstat, first_nonpositive_horizon, ic_decay, sharpe_ratio
 from p1.multiple_testing import bonferroni_threshold, one_sided_mean_pvalues
-from p1.risk_model import BARRAStyleRiskModel, _prepare_cross_section
+from p1.risk_model import BARRAStyleRiskModel, prepare_cross_section
 SECTION_HEADER = "## Russell-3000 risk decomposition and capacity"
 MEMO_TEMPLATE = """## Russell-3000 risk decomposition and capacity
 This week extends the project from infrastructure into a first live read on a broad US equity universe. The working universe comes from the iShares Russell 3000 ETF (`IWV`) equity basket. The raw source list contained 2,585 names; after ticker normalization and request hygiene, 2,582 names were actually sent through the market-data pull; 2,539 names resolved cleanly in the final panel. That is 98.3% coverage against requested names and 98.2% against the sourced basket, which is good enough for a first research-quality cut and materially broader than the earlier bounded smoke runs. The live price panel used here spans {{date_range}} and is therefore long enough to estimate a simple BARRA-style cross-sectional risk model, but still short enough that every statistical claim should be treated as provisional rather than durable.
@@ -85,14 +85,19 @@ def decompose_variance_components(
     beta = exposures.T.to_numpy(dtype=float) @ aligned.to_numpy(dtype=float)
     marginal = np.asarray(factor_covariance, dtype=float) @ beta
     grouped = beta * marginal
-    sector_mask = np.array([str(column).startswith("sector_") for column in exposures.columns], dtype=bool)
-    style_variance = float(grouped[~sector_mask].sum()) if len(grouped) else 0.0
+    columns = np.asarray(exposures.columns, dtype=object)
+    sector_mask = np.array([str(column).startswith("sector_") for column in columns], dtype=bool)
+    momentum_mask = columns == "momentum"
+    other_style_mask = ~(sector_mask | momentum_mask)
+    momentum_variance = float(grouped[momentum_mask].sum()) if len(grouped) else 0.0
+    other_style_variance = float(grouped[other_style_mask].sum()) if len(grouped) else 0.0
     sector_variance = float(grouped[sector_mask].sum()) if len(grouped) else 0.0
     specific = specific_variance.reindex(aligned.index).fillna(float(specific_variance.median() or 0.0))
     specific_component = float((aligned.pow(2) * specific).sum())
-    total = style_variance + sector_variance + specific_component
+    total = momentum_variance + other_style_variance + sector_variance + specific_component
     return {
-        "style_variance": style_variance,
+        "momentum_variance": momentum_variance,
+        "other_style_variance": other_style_variance,
         "sector_variance": sector_variance,
         "specific_variance": specific_component,
         "total_variance": total,
@@ -155,21 +160,25 @@ def _portfolio_timeseries(weights: pd.Series, forward_returns: pd.Series) -> tup
     live = weight_wide.ne(0.0).any(axis=1)
     return gross.loc[live], turnover.loc[live], net.loc[live]
 def _risk_decomposition(model: BARRAStyleRiskModel, exposures: pd.DataFrame, weights: pd.Series) -> pd.DataFrame:
-    state = getattr(model, "_state", None)
-    if state is None:
-        return pd.DataFrame(columns=["style_variance", "sector_variance", "specific_variance", "total_variance"])
+    factor_columns = model.factor_columns()
+    if not factor_columns:
+        return pd.DataFrame(
+            columns=["momentum_variance", "other_style_variance", "sector_variance", "specific_variance", "total_variance"]
+        )
     rows: list[dict[str, object]] = []
     for date, group in weights.groupby(level="date"):
         cross = exposures.xs(pd.Timestamp(date), level="date")
-        design = _prepare_cross_section(cross, state.factor_columns)
-        specific = model._specific_variance_for(design.index)
-        parts = decompose_variance_components(group.droplevel("date"), design, state.factor_covariance, specific)
+        design = prepare_cross_section(cross, factor_columns)
+        factor_covariance = model.factor_covariance(as_of=pd.Timestamp(date))
+        specific = model.specific_variance(design.index, as_of=pd.Timestamp(date))
+        parts = decompose_variance_components(group.droplevel("date"), design, factor_covariance, specific)
         total = parts["total_variance"]
         rows.append(
             {
                 "date": pd.Timestamp(date),
                 **parts,
-                "style_pct": 100.0 * parts["style_variance"] / total if total else 0.0,
+                "momentum_pct": 100.0 * parts["momentum_variance"] / total if total else 0.0,
+                "other_style_pct": 100.0 * parts["other_style_variance"] / total if total else 0.0,
                 "sector_pct": 100.0 * parts["sector_variance"] / total if total else 0.0,
                 "specific_pct": 100.0 * parts["specific_variance"] / total if total else 0.0,
             }
@@ -206,13 +215,15 @@ def _run_capacity_curve(
     return curve
 def _summary_risk_pct(risk_decomp: pd.DataFrame) -> dict[str, float]:
     if risk_decomp.empty:
-        return {"style": 0.0, "sector": 0.0, "specific": 0.0}
-    totals = risk_decomp[["style_variance", "sector_variance", "specific_variance", "total_variance"]].sum()
+        return {"momentum": 0.0, "other_style": 0.0, "sector": 0.0, "specific": 0.0}
+    component_columns = ["momentum_variance", "other_style_variance", "sector_variance", "specific_variance"]
+    totals = risk_decomp[[*component_columns, "total_variance"]].sum()
     total = float(totals["total_variance"])
     if total == 0.0:
-        return {"style": 0.0, "sector": 0.0, "specific": 0.0}
+        return {"momentum": 0.0, "other_style": 0.0, "sector": 0.0, "specific": 0.0}
     return {
-        "style": float(100.0 * totals["style_variance"] / total),
+        "momentum": float(100.0 * totals["momentum_variance"] / total),
+        "other_style": float(100.0 * totals["other_style_variance"] / total),
         "sector": float(100.0 * totals["sector_variance"] / total),
         "specific": float(100.0 * totals["specific_variance"] / total),
     }
@@ -228,7 +239,7 @@ def _fill_section(summary: dict[str, object]) -> str:
             if summary["first_nonpositive_horizon"] is not None
             else "not observed"
         ),
-        "style_pct": f"{summary['risk_attribution_pct']['style']:.1f}",
+        "style_pct": f"{summary['risk_attribution_pct']['momentum'] + summary['risk_attribution_pct']['other_style']:.1f}",
         "sector_pct": f"{summary['risk_attribution_pct']['sector']:.1f}",
         "specific_pct": f"{summary['risk_attribution_pct']['specific']:.1f}",
         "break_even_aum_m": f"{float(summary['break_even_aum_usd']) / 1_000_000.0:.2f}",
@@ -262,8 +273,10 @@ def run_report(
     risk_model = BARRAStyleRiskModel()
     risk_model.fit(forward_returns, exposures)
     factor_returns = risk_model.factor_returns()
-    risk_decomposition = _risk_decomposition(risk_model, exposures, weights)
-    capacity_curve = _run_capacity_curve(gross_returns, turnover, volume, prices, weights, out_dir)
+    live_dates = gross_returns.index
+    live_weights = weights.loc[weights.index.get_level_values("date").isin(live_dates)]
+    risk_decomposition = _risk_decomposition(risk_model, exposures, live_weights)
+    capacity_curve = _run_capacity_curve(gross_returns, turnover, volume, prices, live_weights, out_dir)
     break_even = float(capacity_curve["break_even_point"].iloc[0]) if not capacity_curve.empty else float("nan")
     decay = ic_decay(momentum, forward_returns)
     clean_net = net_returns.dropna()
@@ -311,7 +324,8 @@ def run_report(
     print(f"t_stat (Newey-West, lag=5): {summary['alpha_t_stat']:.2f}")
     print(
         "risk_attribution_pct: "
-        f"{{style: {risk_pct['style']:.1f}%, sector: {risk_pct['sector']:.1f}%, specific: {risk_pct['specific']:.1f}%}}"
+        f"{{momentum: {risk_pct['momentum']:.1f}%, other_style: {risk_pct['other_style']:.1f}%, "
+        f"sector: {risk_pct['sector']:.1f}%, specific: {risk_pct['specific']:.1f}%}}"
     )
     print(f"break_even_aum_usd: {summary['break_even_aum_usd'] / 1_000_000.0:.2f} M")
     return summary

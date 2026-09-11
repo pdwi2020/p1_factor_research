@@ -121,4 +121,10 @@ def test_risk_attribution_sums_to_total() -> None:
 
     parts = decompose_variance_components(weights, design, factor_cov, specific)
 
-    assert abs(parts["style_variance"] + parts["sector_variance"] + parts["specific_variance"] - parts["total_variance"]) < 1e-6
+    assert abs(
+        parts["momentum_variance"]
+        + parts["other_style_variance"]
+        + parts["sector_variance"]
+        + parts["specific_variance"]
+        - parts["total_variance"]
+    ) < 1e-6

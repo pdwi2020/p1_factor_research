@@ -116,6 +116,26 @@ def test_fit_drops_nan_rows_and_still_builds_covariance() -> None:
     assert np.isfinite(covariance).all()
 
 
+def test_historical_risk_estimates_ignore_future_returns() -> None:
+    returns, exposures = _synthetic_panel(n_dates=40)
+    cutoff = exposures.index.get_level_values("date").unique()[24]
+    perturbed_returns = returns.copy()
+    future = perturbed_returns.index.get_level_values("date") > cutoff
+    perturbed_returns.loc[future] = perturbed_returns.loc[future] + 0.50
+
+    original = BARRAStyleRiskModel()
+    original.fit(returns, exposures)
+    perturbed = BARRAStyleRiskModel()
+    perturbed.fit(perturbed_returns, exposures)
+
+    tickers = exposures.xs(cutoff, level="date").index
+    assert np.allclose(original.factor_covariance(as_of=cutoff), perturbed.factor_covariance(as_of=cutoff))
+    assert np.allclose(
+        original.specific_variance(tickers, as_of=cutoff),
+        perturbed.specific_variance(tickers, as_of=cutoff),
+    )
+
+
 def test_sector_neutral_portfolio_satisfies_constraints() -> None:
     returns, exposures = _synthetic_panel()
     model = BARRAStyleRiskModel()

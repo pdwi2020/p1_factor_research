@@ -95,7 +95,7 @@ def _prepare_exposure_panel(exposures: pd.DataFrame, factor_columns: list[str] |
     return design.reindex(columns=factor_columns, fill_value=0.0).sort_index()
 
 
-def _prepare_cross_section(exposures: pd.DataFrame, factor_columns: list[str]) -> pd.DataFrame:
+def prepare_cross_section(exposures: pd.DataFrame, factor_columns: list[str]) -> pd.DataFrame:
     if isinstance(exposures.index, pd.MultiIndex):
         frame = _panel_frame(exposures)
         unique_dates = pd.Index(frame.index.get_level_values("date").unique())
@@ -160,6 +160,7 @@ class _FitState:
     factor_returns: pd.DataFrame
     factor_covariance: NDArray[np.float64]
     specific_variance: pd.Series
+    specific_variance_history: pd.DataFrame
     asset_order: pd.Index
     latest_raw_exposures: pd.DataFrame
 
@@ -179,6 +180,7 @@ class BARRAStyleRiskModel:
                 factor_returns=pd.DataFrame(),
                 factor_covariance=np.zeros((0, 0), dtype=float),
                 specific_variance=pd.Series(dtype=float),
+                specific_variance_history=pd.DataFrame(),
                 asset_order=pd.Index([], dtype=object, name="ticker"),
                 latest_raw_exposures=pd.DataFrame(),
             )
@@ -220,13 +222,15 @@ class BARRAStyleRiskModel:
         else:
             factor_covariance = LedoitWolf().fit(factor_return_frame.to_numpy(dtype=float)).covariance_
 
+        specific_variance_history = pd.DataFrame()
         if residual_rows:
             residual_series = pd.concat(residual_rows).sort_index()
-            variance = residual_series.groupby(level="ticker").var(ddof=1)
-            mean_square = residual_series.pow(2).groupby(level="ticker").mean()
-            specific_variance = variance.fillna(mean_square).fillna(0.0).clip(lower=0.0)
+            residual_wide = residual_series.unstack("ticker").sort_index()
+            variance = residual_wide.expanding(min_periods=2).var(ddof=1)
+            mean_square = residual_wide.pow(2).expanding(min_periods=1).mean()
+            specific_variance_history = variance.fillna(mean_square).fillna(0.0).clip(lower=0.0)
+            specific_variance = specific_variance_history.iloc[-1]
         else:
-            residual_series = pd.Series(dtype=float)
             specific_variance = pd.Series(dtype=float)
 
         latest_raw = pd.DataFrame()
@@ -242,6 +246,7 @@ class BARRAStyleRiskModel:
             factor_returns=factor_return_frame,
             factor_covariance=np.asarray(factor_covariance, dtype=float),
             specific_variance=specific_variance.sort_index(),
+            specific_variance_history=specific_variance_history,
             asset_order=asset_order,
             latest_raw_exposures=latest_raw.sort_index(),
         )
@@ -254,8 +259,8 @@ class BARRAStyleRiskModel:
             size = len(exposures.index)
             return np.zeros((size, size), dtype=float)
 
-        design = _prepare_cross_section(exposures, self._state.factor_columns)
-        specific = self._specific_variance_for(design.index)
+        design = prepare_cross_section(exposures, self._state.factor_columns)
+        specific = self.specific_variance(design.index)
         covariance = design.to_numpy(dtype=float) @ self._state.factor_covariance @ design.to_numpy(dtype=float).T
         covariance += np.diag(specific.to_numpy(dtype=float))
         return np.asarray((covariance + covariance.T) / 2.0, dtype=float)
@@ -263,7 +268,7 @@ class BARRAStyleRiskModel:
     def residual_covariance(self) -> NDArray[np.float64]:
         if self._state is None:
             raise ValueError("Risk model must be fit before calling residual_covariance.")
-        specific = self._specific_variance_for(self._state.asset_order)
+        specific = self.specific_variance(self._state.asset_order)
         return np.diag(specific.to_numpy(dtype=float))
 
     def factor_returns(self) -> pd.DataFrame:
@@ -276,13 +281,43 @@ class BARRAStyleRiskModel:
             raise ValueError("Risk model must be fit before accessing exposures.")
         return self._state.latest_raw_exposures.copy()
 
-    def _specific_variance_for(self, tickers: pd.Index) -> pd.Series:
+    def factor_columns(self) -> list[str]:
+        if self._state is None:
+            raise ValueError("Risk model must be fit before accessing factor columns.")
+        return list(self._state.factor_columns)
+
+    def factor_covariance(self, as_of: str | pd.Timestamp | None = None) -> NDArray[np.float64]:
+        if self._state is None:
+            raise ValueError("Risk model must be fit before reading factor covariance.")
+        if as_of is None:
+            return self._state.factor_covariance.copy()
+
+        history = self._state.factor_returns.loc[self._state.factor_returns.index < pd.Timestamp(as_of)]
+        n_factors = len(self._state.factor_columns)
+        if history.empty:
+            return np.zeros((n_factors, n_factors), dtype=float)
+        if len(history) == 1:
+            values = history.iloc[0].to_numpy(dtype=float)
+            return np.outer(values, values)
+        return np.asarray(LedoitWolf().fit(history.to_numpy(dtype=float)).covariance_, dtype=float)
+
+    def specific_variance(
+        self,
+        tickers: pd.Index,
+        as_of: str | pd.Timestamp | None = None,
+    ) -> pd.Series:
         if self._state is None:
             raise ValueError("Risk model must be fit before reading specific risk.")
         if len(tickers) == 0:
             return pd.Series(dtype=float, index=tickers)
-        default = float(self._state.specific_variance.median()) if not self._state.specific_variance.empty else 0.0
-        return self._state.specific_variance.reindex(pd.Index(tickers, dtype=object)).fillna(default).astype(float)
+
+        variance = self._state.specific_variance
+        if as_of is not None and not self._state.specific_variance_history.empty:
+            history = self._state.specific_variance_history
+            history = history.loc[history.index < pd.Timestamp(as_of)]
+            variance = history.iloc[-1] if not history.empty else pd.Series(dtype=float)
+        default = float(variance.median()) if not variance.empty else 0.0
+        return variance.reindex(pd.Index(tickers, dtype=object)).fillna(default).astype(float)
 
 
 def construct_sector_neutral_portfolio(
