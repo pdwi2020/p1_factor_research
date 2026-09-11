@@ -130,12 +130,12 @@ def fama_macbeth(signals_df: pd.DataFrame | pd.Series, returns_df: pd.DataFrame 
             )
             t_stats[column] = float(model.tvalues[0])
         else:
-            t_stats[column] = _newey_west_mean_tstat(sample, newey_west_lags)
+            t_stats[column] = newey_west_mean_tstat(sample, newey_west_lags)
 
     return {"coefficients": coefficients, "t_stats": t_stats, "n_periods": int(len(lambda_frame))}
 
 
-def _newey_west_mean_tstat(sample: np.ndarray, max_lags: int) -> float:
+def newey_west_mean_tstat(sample: np.ndarray, max_lags: int) -> float:
     series = np.asarray(sample, dtype=float)
     if series.size < 2:
         return 0.0

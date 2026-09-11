@@ -13,7 +13,7 @@ if __package__ in {None, ""}:
 
 from p1.capacity import estimate_capacity, plot_capacity_curve
 from p1.deflated_sharpe import deflated_sharpe_ratio
-from p1.metrics import _newey_west_mean_tstat, first_nonpositive_horizon, ic_decay, sharpe_ratio
+from p1.metrics import first_nonpositive_horizon, ic_decay, newey_west_mean_tstat, sharpe_ratio
 from p1.multiple_testing import bonferroni_threshold, one_sided_mean_pvalues
 from p1.risk_model import BARRAStyleRiskModel, prepare_cross_section
 
@@ -239,7 +239,7 @@ def run_report(
         "alpha_annualized_sharpe": float(gross_sharpe),
         "gross_annualized_sharpe": float(gross_sharpe),
         "net_annualized_sharpe": float(net_sharpe),
-        "alpha_t_stat": float(_newey_west_mean_tstat(clean_net.to_numpy(dtype=float), 5)) if len(clean_net) > 1 else 0.0,
+        "alpha_t_stat": float(newey_west_mean_tstat(clean_net.to_numpy(dtype=float), 5)) if len(clean_net) > 1 else 0.0,
         "probabilistic_sharpe_ratio": float(deflated_sharpe_ratio(clean_net, n_trials=1)),
         "first_nonpositive_horizon": first_nonpositive_horizon(decay),
         "break_even_aum_usd": break_even,
