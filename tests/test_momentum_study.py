@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pandas as pd
+
+from p1.deflated_sharpe import deflated_sharpe_ratio
+from p1.momentum_study import (
+    VARIANT_ORDER,
+    load_study_config,
+    price_only_context_signals,
+    render_research_figures,
+    variant_statistics,
+)
+
+
+def test_default_config_fixes_eight_trials() -> None:
+    config = load_study_config("configs/momentum_study.yaml")
+
+    assert int(config["inference"]["trials"]) == 8
+    assert len(VARIANT_ORDER) == 8
+    assert int(config["selection"]["embargo_weeks"]) >= 4
+
+
+def test_variant_statistics_uses_eight_trial_dsr() -> None:
+    dates = pd.bdate_range("2017-01-03", periods=400)
+    net = pd.Series(0.0003 + 0.01 * np.sin(np.arange(len(dates))), index=dates)
+    sample = pd.DataFrame(
+        {
+            "gross_return": net + 0.0001,
+            "net_return": net,
+            "turnover": 0.05,
+        },
+        index=dates,
+    )
+
+    statistics = variant_statistics(sample, sharpe_variance=0.0025, n_trials=8)
+
+    assert statistics["dsr_n_trials"] == 8
+    assert statistics["deflated_sharpe_ratio"] == deflated_sharpe_ratio(
+        net,
+        n_trials=8,
+        sharpe_variance=0.0025,
+    )
+
+
+def test_price_only_context_signals_do_not_revise_past() -> None:
+    dates = pd.bdate_range("2022-01-03", periods=400)
+    prices = pd.DataFrame(
+        {
+            "A": 20.0 * np.exp(np.arange(400) / 3000.0 + np.sin(np.arange(400)) / 100.0),
+            "B": 30.0 * np.exp(np.arange(400) / 4000.0 + np.cos(np.arange(400)) / 120.0),
+        },
+        index=dates,
+    )
+
+    original = price_only_context_signals(prices)
+    changed = prices.copy()
+    changed.iloc[-1] *= 3.0
+    revised = price_only_context_signals(changed)
+
+    for name in original:
+        pd.testing.assert_frame_equal(original[name].iloc[:-1], revised[name].iloc[:-1])
+
+
+def test_figures_are_rendered_from_saved_artifacts(tmp_path) -> None:
+    dates = pd.bdate_range("2020-01-02", periods=3)
+    summary = {
+        "cumulative_net_returns": {
+            "dates": [date.date().isoformat() for date in dates],
+            "variants": {name: [1.0, 1.01, 1.02] for name in VARIANT_ORDER},
+        }
+    }
+    (tmp_path / "summary.json").write_text(json.dumps(summary))
+    pd.DataFrame(
+        {
+            "variant": VARIANT_ORDER,
+            "net_annualized_sharpe": np.linspace(-0.2, 0.5, len(VARIANT_ORDER)),
+            "net_sharpe_ci_lower": np.linspace(-0.5, 0.2, len(VARIANT_ORDER)),
+            "net_sharpe_ci_upper": np.linspace(0.1, 0.8, len(VARIANT_ORDER)),
+        }
+    ).to_csv(tmp_path / "variants_test.csv", index=False)
+    pd.DataFrame(
+        {
+            "leg": ["portfolio", "long", "short"] * 2,
+            "aum": [1e6] * 3 + [1e7] * 3,
+            "net_sharpe": [0.5, 0.3, 0.2, 0.4, 0.25, 0.15],
+        }
+    ).to_csv(tmp_path / "capacity.csv", index=False)
+    pd.DataFrame(
+        {
+            "event": ["window"] * 3,
+            "event_type": ["window"] * 3,
+            "variant": ["raw_unscaled_monthly", "raw_scaled_monthly", "residual_unscaled_monthly"],
+            "cumulative_net_return": [-0.2, -0.1, -0.05],
+        }
+    ).to_csv(tmp_path / "crashes.csv", index=False)
+
+    render_research_figures(tmp_path)
+
+    assert sorted(path.name for path in (tmp_path / "figures").glob("*.png")) == [
+        "research_capacity.png",
+        "research_crashes.png",
+        "research_cumulative_net.png",
+        "research_sharpe_ci.png",
+    ]

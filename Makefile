@@ -1,4 +1,4 @@
-.PHONY: install test lint download french panel panel-long survivorship baseline figures reproduce clean
+.PHONY: install test lint download french panel panel-long survivorship baseline research figures reproduce clean
 
 PYTHON ?= python3
 P1_CONFIG ?= configs/p1_config.yaml
@@ -15,6 +15,7 @@ PANEL_LONG_CACHE_DIR ?= $(P1_DATA_DIR)/cache/yfinance
 PANEL_LONG_START ?= 2007-01-01
 PANEL_LONG_END ?= 2026-04-17
 FRENCH_DIR ?= $(P1_DATA_DIR)/french
+RESEARCH_CONFIG ?= configs/momentum_study.yaml
 
 export PYTHONPATH := $(CURDIR)/src
 export P1_DATA_DIR
@@ -67,6 +68,13 @@ baseline:
 		--out-dir "$(PUBLISHED_DIR)" \
 		--start $(PANEL_START) \
 		--end $(PANEL_END)
+
+research:
+	$(PYTHON) -m p1.momentum_study \
+		--panel-dir "$(PANEL_LONG_DIR)" \
+		--french-dir "$(FRENCH_DIR)" \
+		--out-dir "$(PUBLISHED_DIR)" \
+		--config "$(RESEARCH_CONFIG)"
 
 figures:
 	$(PYTHON) scripts/render_readme_figures.py

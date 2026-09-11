@@ -29,7 +29,8 @@ if str(SRC_ROOT) not in sys.path:
 from p1.deflated_sharpe import deflated_sharpe_ratio  # noqa: E402
 from p1.factors import compute_accruals, compute_quality, compute_sue  # noqa: E402
 from p1.metrics import information_coefficient, newey_west_mean_tstat, sharpe_ratio  # noqa: E402
-from p1.multiple_testing import benjamini_hochberg, bonferroni_threshold  # noqa: E402
+from p1.momentum_study import CONTEXT_FACTOR_ORDER, price_only_context_signals  # noqa: E402
+from p1.multiple_testing import benjamini_hochberg, benjamini_yekutieli, bonferroni_threshold  # noqa: E402
 from p1.run_barra_capacity_report import (  # noqa: E402
     build_decile_weights,
     compute_momentum_signal,
@@ -43,6 +44,7 @@ RESULTS_BASELINE_DIR = RESULTS_ROOT / "published"
 DEFAULT_OUTPUT_DIR = RESULTS_ROOT / "factor_zoo_full"
 FACTOR_ORDER = [
     "momentum_12_1",
+    *CONTEXT_FACTOR_ORDER,
     "sue_pead",
     "sloan_accruals",
     "bab",
@@ -265,7 +267,7 @@ def panel_signal(long_panel: pd.DataFrame, factor_name: str) -> tuple[pd.Series 
         "qmj": [("qmj", 1.0), ("quality", 1.0)],
     }
     panel = _as_panel(long_panel)
-    for column, scale in mapping[factor_name]:
+    for column, scale in mapping.get(factor_name, []):
         if column in panel.columns:
             signal = (panel[column].astype(float) * scale).rename(factor_name)
             return signal, f"panel column {column}"
@@ -278,6 +280,7 @@ def build_factor_signal(
     long_panel: pd.DataFrame,
     daily_index: pd.MultiIndex,
     fundamentals: dict[str, pd.DataFrame],
+    price_context: dict[str, pd.DataFrame],
     logger: logging.Logger,
 ) -> tuple[pd.Series | None, str | None]:
     signal, source = panel_signal(long_panel, factor_name)
@@ -289,6 +292,9 @@ def build_factor_signal(
 
     if factor_name == "bab":
         return build_bab_signal(prices, logger)
+
+    if factor_name in CONTEXT_FACTOR_ORDER:
+        return _stack(price_context[factor_name], factor_name), "price-only trailing signal"
 
     if factor_name == "sue_pead":
         earnings = fundamentals.get("earnings")
@@ -403,7 +409,7 @@ def validate_momentum(result: dict[str, object], logger: logging.Logger) -> None
     )
 
 
-def apply_multiple_testing(summary: dict[str, dict[str, object]]) -> tuple[pd.Series, pd.Series]:
+def apply_multiple_testing(summary: dict[str, dict[str, object]]) -> tuple[pd.Series, pd.Series, pd.Series]:
     raw_p = pd.Series(
         {
             factor: (float(payload["p_value"]) if payload["status"] == "computed" else 1.0)
@@ -414,12 +420,15 @@ def apply_multiple_testing(summary: dict[str, dict[str, object]]) -> tuple[pd.Se
     bonf_threshold = bonferroni_threshold(0.05, len(FACTOR_ORDER))
     bonf = raw_p <= bonf_threshold
     bh_adjusted = benjamini_hochberg(raw_p)
+    by_adjusted = benjamini_yekutieli(raw_p)
     bh = bh_adjusted <= 0.10
+    by = by_adjusted <= 0.10
     for factor in FACTOR_ORDER:
         summary[factor]["p_value"] = float(raw_p[factor])
         summary[factor]["bonferroni_survives"] = bool(bonf[factor])
         summary[factor]["bh_survives"] = bool(bh[factor])
-    return raw_p, bh_adjusted
+        summary[factor]["by_survives"] = bool(by[factor])
+    return raw_p, bh_adjusted, by_adjusted
 
 
 def build_summary_table(summary: dict[str, dict[str, object]]) -> pd.DataFrame:
@@ -445,6 +454,7 @@ def build_summary_table(summary: dict[str, dict[str, object]]) -> pd.DataFrame:
                 "p_value": payload.get("p_value"),
                 "bonferroni_survives": payload.get("bonferroni_survives"),
                 "bh_survives": payload.get("bh_survives"),
+                "by_survives": payload.get("by_survives"),
             }
         )
     return pd.DataFrame(rows)
@@ -492,6 +502,7 @@ def plot_survivor_table(summary: dict[str, dict[str, object]], out_path: Path) -
             [
                 1.0 if summary[factor]["bonferroni_survives"] else 0.0,
                 1.0 if summary[factor]["bh_survives"] else 0.0,
+                1.0 if summary[factor]["by_survives"] else 0.0,
             ]
             for factor in FACTOR_ORDER
         ],
@@ -499,11 +510,11 @@ def plot_survivor_table(summary: dict[str, dict[str, object]], out_path: Path) -
     )
     fig, ax = plt.subplots(figsize=(6, 0.75 * len(FACTOR_ORDER) + 2.0))
     ax.imshow(matrix, cmap="RdYlGn", vmin=0.0, vmax=1.0, aspect="auto")
-    ax.set_xticks([0, 1], labels=["Bonferroni", "BH FDR=0.10"])
+    ax.set_xticks([0, 1, 2], labels=["Bonferroni", "BH FDR=0.10", "BY FDR=0.10"])
     ax.set_yticks(range(len(FACTOR_ORDER)), labels=FACTOR_ORDER)
     ax.set_title("Multiple-testing survivors")
     for row, factor in enumerate(FACTOR_ORDER):
-        for col, key in enumerate(("bonferroni_survives", "bh_survives")):
+        for col, key in enumerate(("bonferroni_survives", "bh_survives", "by_survives")):
             mark = "✓" if summary[factor][key] else "✗"
             ax.text(col, row, mark, ha="center", va="center", color="black", fontsize=16, fontweight="bold")
     fig.tight_layout()
@@ -548,6 +559,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, dict[str, object]], pd.Data
     )
 
     fundamentals = discover_fundamental_bundle(logger)
+    price_context = price_only_context_signals(prices)
     price_index = _stack(prices, "adj_close").index
     one_day_forward_returns = build_forward_returns(prices, 1)
 
@@ -557,7 +569,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, dict[str, object]], pd.Data
     skipped_count = 0
 
     for factor in FACTOR_ORDER:
-        signal, source = build_factor_signal(factor, prices, long_panel, price_index, fundamentals, logger)
+        signal, source = build_factor_signal(factor, prices, long_panel, price_index, fundamentals, price_context, logger)
         if signal is None:
             skipped_count += 1
             summary[factor] = {
@@ -573,6 +585,7 @@ def run(args: argparse.Namespace) -> tuple[dict[str, dict[str, object]], pd.Data
                 "p_value": 1.0,
                 "bonferroni_survives": False,
                 "bh_survives": False,
+                "by_survives": False,
             }
             logger.warning("%s skipped: %s", factor, source)
             continue
@@ -595,18 +608,20 @@ def run(args: argparse.Namespace) -> tuple[dict[str, dict[str, object]], pd.Data
         if factor == "momentum_12_1":
             validate_momentum(computed, logger)
 
-    raw_p, bh_adjusted = apply_multiple_testing(summary)
+    raw_p, bh_adjusted, by_adjusted = apply_multiple_testing(summary)
     logger.info("Conservative multiple-testing inputs (skipped factors assigned p=1.0): %s", raw_p.to_dict())
     logger.info("BH adjusted p-values: %s", bh_adjusted.to_dict())
+    logger.info("BY adjusted p-values: %s", by_adjusted.to_dict())
 
     summary_table = persist_outputs(args.out_dir, summary, pnl)
     logger.info(
-        "Finished factor zoo: tested=%s computed=%s skipped=%s bonferroni_survivors=%s bh_survivors=%s",
+        "Finished factor zoo: tested=%s computed=%s skipped=%s bonferroni_survivors=%s bh_survivors=%s by_survivors=%s",
         len(FACTOR_ORDER),
         computed_count,
         skipped_count,
         int(summary_table["bonferroni_survives"].fillna(False).sum()),
         int(summary_table["bh_survives"].fillna(False).sum()),
+        int(summary_table["by_survives"].fillna(False).sum()),
     )
     return summary, summary_table
 

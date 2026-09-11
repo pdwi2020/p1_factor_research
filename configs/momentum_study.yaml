@@ -1,0 +1,59 @@
+study:
+  selection_start: "2008-01-01"
+  selection_end: "2016-12-31"
+  test_start: "2017-01-01"
+  test_end: "2026-04-17"
+  reference_aum: 10000000
+
+signal:
+  raw_lookback_days: 252
+  raw_skip_days: 21
+  residual_regression_months: 36
+  residual_minimum_months: 24
+  residual_lookback_months: 11
+  residual_skip_months: 2
+
+portfolio:
+  minimum_price: 5.0
+  minimum_average_dollar_volume: 5000000
+  liquidity_window: 20
+  target_volatility: 0.12
+  volatility_window: 126
+  volatility_cap: 2.0
+
+costs:
+  spread_window: 21
+  volatility_window: 20
+  average_dollar_volume_window: 20
+  impact_coefficient: 1.0
+  normal_borrow_rate: 0.005
+  hard_borrow_rate: 0.03
+  hard_average_dollar_volume: 10000000
+  hard_price: 10.0
+  sensitivity_impact: [0.5, 1.0, 2.0]
+  sensitivity_borrow: [0.5, 1.0, 2.0]
+
+selection:
+  folds: 5
+  embargo_weeks: 4
+
+capacity:
+  minimum_aum: 1000000
+  maximum_aum: 10000000000
+  grid_points: 41
+  reference_aum: 1000000
+
+inference:
+  trials: 8
+  discovery_rate: 0.10
+
+crashes:
+  - name: "2009_rebound"
+    start: "2009-03-01"
+    end: "2009-05-31"
+  - name: "2020_rotation"
+    start: "2020-11-01"
+    end: "2020-11-30"
+  - name: "2022"
+    start: "2022-01-01"
+    end: "2022-12-31"

@@ -128,6 +128,7 @@ def daily_cost_coefficients(
     output["gross_return"] = portfolio_returns(weights, returns)
     output["long_gross_return"] = portfolio_returns(weights.clip(lower=0.0), returns)
     output["short_gross_return"] = portfolio_returns(weights.clip(upper=0.0), returns)
+    output["gross_exposure"] = weights.abs().sum(axis=1)
     output["turnover"] = 0.5 * absolute_trades.sum(axis=1)
     output["spread_cost"] = spread_by_name.sum(axis=1)
     output["long_spread_cost"] = (spread_by_name * long_fraction).sum(axis=1)
@@ -146,10 +147,11 @@ def apply_costs(
     *,
     aum: float,
     impact_coefficient: float = 1.0,
+    borrow_multiplier: float = 1.0,
 ) -> pd.DataFrame:
     """Apply spread, impact, and borrow costs at one AUM level."""
-    if aum <= 0.0 or impact_coefficient < 0.0:
-        raise ValueError("aum must be positive and impact_coefficient non-negative")
+    if aum <= 0.0 or impact_coefficient < 0.0 or borrow_multiplier < 0.0:
+        raise ValueError("aum must be positive and cost multipliers non-negative")
     output = coefficients.copy()
     root_aum = np.sqrt(aum)
     for leg in ("", "long_", "short_"):
@@ -157,6 +159,7 @@ def apply_costs(
         prefix = f"{prefix}_" if prefix else ""
         impact_name = f"{prefix}impact_cost"
         output[impact_name] = impact_coefficient * root_aum * output[f"{prefix}impact_coefficient"]
+        output[f"{prefix}borrow_cost"] *= borrow_multiplier
         output[f"{prefix}net_return"] = (
             output[f"{prefix}gross_return"]
             - output[f"{prefix}spread_cost"]
