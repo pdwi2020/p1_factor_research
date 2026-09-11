@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 import time
 from pathlib import Path
@@ -10,7 +11,7 @@ import pandas as pd
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from p1.panel import build_price_panel, load_panel
+from p1.panel import build_price_panel, load_panel, write_panel_diagnostics
 from p1.universe_source import get_universe, normalize_tickers
 from p1.yf_resilient import ResilientYFinance
 
@@ -24,11 +25,28 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--max-tickers", type=int, default=None)
     parser.add_argument(
+        "--strict-universe",
+        action="store_true",
+        help="Fail instead of falling back when the requested universe source is unavailable.",
+    )
+    parser.add_argument(
         "--resume",
         action="store_true",
         help="Accepted for orchestration compatibility; cached downloads are always reused from cache-dir.",
     )
     return parser.parse_args()
+
+
+def _configure_logging(out_dir: Path) -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        handlers=[
+            logging.FileHandler(out_dir / "build.log", encoding="utf-8"),
+            logging.StreamHandler(sys.stdout),
+        ],
+        force=True,
+    )
 
 
 def _normalize_universe_rows(universe: pd.DataFrame) -> pd.DataFrame:
@@ -52,7 +70,12 @@ def main() -> int:
     started = time.perf_counter()
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    universe = _normalize_universe_rows(get_universe(source=args.source))
+    _configure_logging(args.out_dir)
+    logger = logging.getLogger(__name__)
+    logger.info("Starting panel build source=%s start=%s end=%s", args.source, args.start, args.end)
+    universe = _normalize_universe_rows(
+        get_universe(source=args.source, fallback=not args.strict_universe)
+    )
     universe.to_csv(args.out_dir / "universe.csv", index=False)
 
     tickers = universe["ticker"].tolist()
@@ -73,6 +96,7 @@ def main() -> int:
         parquet_out=args.out_dir,
     )
     long_panel, _ = load_panel(args.out_dir)
+    write_panel_diagnostics(long_panel, args.out_dir, start=args.start, end=args.end)
 
     requested = result["stats"]["requested"]
     successful = result["stats"]["successful"]
@@ -88,6 +112,14 @@ def main() -> int:
     print(f"elapsed_sec: {elapsed_sec:.2f}")
     print(f"panel_rows: {len(long_panel)}")
     print(f"date_range: {args.start} -- {args.end}")
+    logger.info(
+        "Finished panel build requested=%d successful=%d failed=%d rows=%d elapsed_sec=%.2f",
+        requested,
+        successful,
+        failed,
+        len(long_panel),
+        elapsed_sec,
+    )
 
     if success_rate < 0.90:
         print("PANEL_DEGRADED", file=sys.stderr)

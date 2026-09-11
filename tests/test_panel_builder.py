@@ -3,7 +3,16 @@ from __future__ import annotations
 import pandas as pd
 from pandas.testing import assert_frame_equal
 
-from p1.panel import build_price_panel, load_panel
+from p1.panel import (
+    build_price_panel,
+    compute_liquidity_eligibility,
+    daily_eligible_count,
+    first_date_distribution,
+    load_panel,
+    panel_coverage_by_year,
+    panel_first_dates,
+    write_panel_diagnostics,
+)
 
 
 def _history_frame(ticker: str, periods: int = 5) -> pd.DataFrame:
@@ -73,3 +82,69 @@ def test_load_panel_roundtrip(tmp_path) -> None:
 
     assert_frame_equal(loaded_long, expected_long)
     assert_frame_equal(loaded_wide, expected_wide)
+
+
+def test_panel_coverage_and_first_date_distribution() -> None:
+    panel = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2020-12-31", "2021-01-04", "2021-01-04"]),
+            "ticker": ["OLD", "OLD", "NEW"],
+            "adj_close": [10.0, 11.0, 20.0],
+        }
+    )
+
+    coverage = panel_coverage_by_year(panel, start="2020-01-01", end="2022-12-31")
+    first_dates = panel_first_dates(panel)
+    distribution = first_date_distribution(first_dates)
+
+    assert coverage.to_dict(orient="records") == [
+        {"year": 2020, "names_with_data": 1},
+        {"year": 2021, "names_with_data": 2},
+        {"year": 2022, "names_with_data": 0},
+    ]
+    assert first_dates.set_index("ticker")["first_date"].to_dict() == {
+        "NEW": pd.Timestamp("2021-01-04"),
+        "OLD": pd.Timestamp("2020-12-31"),
+    }
+    assert distribution.to_dict(orient="records") == [
+        {"first_year": 2020, "names": 1},
+        {"first_year": 2021, "names": 1},
+    ]
+
+
+def test_liquidity_eligibility_is_trailing_only() -> None:
+    dates = pd.date_range("2024-01-01", periods=25, freq="D")
+    panel = pd.DataFrame(
+        {
+            "date": dates,
+            "ticker": "TEST",
+            "adj_close": 10.0,
+            "volume": 600_000.0,
+        }
+    )
+    original = compute_liquidity_eligibility(panel)
+    changed = panel.copy()
+    changed.loc[24, "volume"] = 1.0
+    revised = compute_liquidity_eligibility(changed)
+
+    assert not original.loc[:18, "eligible"].any()
+    assert original.loc[19:, "eligible"].all()
+    assert_frame_equal(original.loc[:23], revised.loc[:23])
+    counts = daily_eligible_count(original)
+    assert counts.loc[18, "eligible_names"] == 0
+    assert counts.loc[19, "eligible_names"] == 1
+
+
+def test_write_panel_diagnostics_creates_expected_outputs(tmp_path) -> None:
+    panel = _history_frame("AAPL", periods=20).reset_index()
+    panel.insert(1, "ticker", "AAPL")
+
+    report = write_panel_diagnostics(panel, tmp_path, "2024-01-01", "2024-12-31")
+
+    assert report["panel_rows"] == 20
+    assert report["names_with_data"] == 1
+    assert (tmp_path / "coverage_report.json").exists()
+    assert (tmp_path / "coverage_by_year.csv").exists()
+    assert (tmp_path / "first_dates.csv").exists()
+    assert (tmp_path / "first_date_distribution.csv").exists()
+    assert (tmp_path / "eligible_count.csv").exists()

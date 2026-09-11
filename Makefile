@@ -1,4 +1,4 @@
-.PHONY: install test lint download panel baseline figures reproduce clean
+.PHONY: install test lint download panel panel-long baseline figures reproduce clean
 
 PYTHON ?= python3
 P1_CONFIG ?= configs/p1_config.yaml
@@ -10,6 +10,10 @@ PUBLISHED_DIR ?= $(P1_RESULTS_DIR)/published
 PANEL_SOURCE ?= iwv
 PANEL_START ?= 2024-04-19
 PANEL_END ?= 2026-04-17
+PANEL_LONG_DIR ?= $(P1_DATA_DIR)/panel_r3000_2007
+PANEL_LONG_CACHE_DIR ?= $(P1_DATA_DIR)/cache/yfinance
+PANEL_LONG_START ?= 2007-01-01
+PANEL_LONG_END ?= 2026-04-17
 
 export PYTHONPATH := $(CURDIR)/src
 export P1_DATA_DIR
@@ -34,6 +38,16 @@ panel:
 		--end $(PANEL_END) \
 		--cache-dir "$(PANEL_CACHE_DIR)" \
 		--out-dir "$(PANEL_DIR)" \
+		--resume
+
+panel-long:
+	$(PYTHON) -m p1.run_russell_factor_panel \
+		--source iwv \
+		--start $(PANEL_LONG_START) \
+		--end $(PANEL_LONG_END) \
+		--cache-dir "$(PANEL_LONG_CACHE_DIR)" \
+		--out-dir "$(PANEL_LONG_DIR)" \
+		--strict-universe \
 		--resume
 
 baseline:
