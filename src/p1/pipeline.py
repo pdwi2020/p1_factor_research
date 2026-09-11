@@ -265,16 +265,8 @@ def _segment_summary(
     net_returns = backtest_frame["net_return"].dropna()
     gross_returns = backtest_frame["gross_return"].dropna()
     cumulative = (1.0 + net_returns).cumprod() if not net_returns.empty else pd.Series(dtype=float)
-    skewness = float(net_returns.skew()) if len(net_returns) > 2 else 0.0
-    kurtosis = float(net_returns.kurtosis() + 3.0) if len(net_returns) > 3 else 3.0
     raw_sharpe = sharpe_ratio(net_returns, freq=52)
-    dsr = deflated_sharpe_ratio(
-        sharpe=raw_sharpe,
-        n_trials=max(n_trials, 1),
-        n_obs=max(int(net_returns.shape[0]), 2),
-        skewness=skewness,
-        kurtosis=kurtosis,
-    )
+    dsr = deflated_sharpe_ratio(net_returns, n_trials=max(n_trials, 1))
 
     return {
         "n_assets": int(usable.index.get_level_values("ticker").nunique()),

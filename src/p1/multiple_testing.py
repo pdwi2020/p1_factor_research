@@ -261,19 +261,18 @@ def deflated_sharpe_multivariate(returns_matrix: pd.DataFrame | np.ndarray) -> p
 
     scores: dict[str, float] = {}
     n_trials = max(frame.shape[1], 1)
+    trial_sharpes = frame.apply(lambda sample: sample.mean() / sample.std(ddof=1))
+    sharpe_variance = float(trial_sharpes.var(ddof=1)) if n_trials > 1 else 0.0
     for column in frame.columns:
         sample = frame[column].dropna()
         if len(sample) < 3 or float(sample.std(ddof=1)) == 0.0:
             scores[str(column)] = 0.0
             continue
-        sharpe = float(sample.mean() / sample.std(ddof=1))
         scores[str(column)] = float(
             deflated_sharpe_ratio(
-                sharpe=sharpe,
+                returns=sample,
                 n_trials=n_trials,
-                n_obs=len(sample),
-                skewness=float(sample.skew()),
-                kurtosis=float(sample.kurtosis() + 3.0),
+                sharpe_variance=sharpe_variance,
             )
         )
     return pd.Series(scores, dtype=float).sort_index().rename("deflated_sharpe")

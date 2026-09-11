@@ -23,7 +23,7 @@ This week extends the project from infrastructure into a first live read on a br
 
 The alpha choice is deliberately narrow: a daily-rebalanced 12-1 momentum decile spread built only from price history. Concretely, the signal is the cross-sectional rank of the log return from `t-252` to `t-21`, then formed into an equal-weight long top decile versus short bottom decile portfolio with dollar neutrality at the book level. This is the most disciplined factor we can compute today from the Russell panel without pretending we already have point-in-time fundamentals wired into the new universe. Richer parts of the factor zoo, including earnings-based and accrual-based signals, remain relevant, but they depend on a fundamentals ingestion path that is not yet attached to the Russell-3000 panel. Price momentum is therefore the right bridge: economically standard, easy to audit, and honest about the current data boundary.
 
-On this first live run, the momentum spread produces a gross daily Sharpe of {{gross_sharpe}} and a net Sharpe of {{net_sharpe}} after charging 5 bps of spread plus 2 bps of slippage per unit of turnover. The Newey-West t-statistic at lag 5 is {{alpha_t_stat}}, while the deflated Sharpe ratio is {{deflated_sharpe}}. The latter matters more than the raw Sharpe here. With only about two years of daily data, sampling error is still large, so a moderate in-sample Sharpe should not be read as strong evidence of a persistent edge. The IC profile also decays quickly: rank IC turns non-positive by approximately day {{ic_decay_days}} in the current estimate. Taken together, the right interpretation is not “momentum is solved,” but “the broad-universe pipeline can now produce concrete, auditable numbers from real data.”
+On this first live run, the momentum spread produces a gross daily Sharpe of {{gross_sharpe}} and a net Sharpe of {{net_sharpe}} after charging 5 bps of spread plus 2 bps of slippage per unit of turnover. The Newey-West t-statistic at lag 5 is {{alpha_t_stat}}, while the probabilistic Sharpe ratio is {{probabilistic_sharpe_ratio}}. The latter matters more than the raw Sharpe here. With only about two years of daily data, sampling error is still large, so a moderate in-sample Sharpe should not be read as strong evidence of a persistent edge. The IC profile also decays quickly: rank IC turns non-positive by approximately day {{ic_decay_days}} in the current estimate. Taken together, the right interpretation is not “momentum is solved,” but “the broad-universe pipeline can now produce concrete, auditable numbers from real data.”
 
 The BARRA decomposition is similarly useful because it shows what kind of risk the portfolio is actually carrying. The fitted style block includes size, market beta, realized volatility, and momentum; sector exposures come from the `universe.csv` sector labels. The aggregated variance split is currently style {{style_pct}}%, sector {{sector_pct}}%, and specific {{specific_pct}}%. That pattern is plausible for a single-factor long-short portfolio on a universe this large. Even after standardizing exposures cross-sectionally, specific risk should dominate a simple signal that intentionally ignores richer company information. A momentum book will still pick up style structure, especially through the explicit momentum factor and its covariance with size and volatility, but the idiosyncratic bucket remains the main source of total variance in a first-pass implementation.
 
@@ -221,7 +221,7 @@ def _fill_section(summary: dict[str, object]) -> str:
         "gross_sharpe": f"{summary['gross_sharpe']:.2f}",
         "net_sharpe": f"{summary['net_sharpe']:.2f}",
         "alpha_t_stat": f"{summary['alpha_t_stat']:.2f}",
-        "deflated_sharpe": f"{summary['deflated_sharpe']:.2f}",
+        "probabilistic_sharpe_ratio": f"{summary['probabilistic_sharpe_ratio']:.2f}",
         "ic_decay_days": f"{int(summary['ic_decay_days'])}",
         "style_pct": f"{summary['risk_attribution_pct']['style']:.1f}",
         "sector_pct": f"{summary['risk_attribution_pct']['sector']:.1f}",
@@ -270,15 +270,7 @@ def run_report(
         "gross_sharpe": float(gross_sharpe),
         "net_sharpe": float(net_sharpe),
         "alpha_t_stat": float(_newey_west_mean_tstat(clean_net.to_numpy(dtype=float), 5)) if len(clean_net) > 1 else 0.0,
-        "deflated_sharpe": float(
-            deflated_sharpe_ratio(
-                sharpe=float(net_sharpe),
-                n_trials=1,
-                n_obs=max(len(clean_net), 1),
-                skewness=float(clean_net.skew()) if len(clean_net) > 2 else 0.0,
-                kurtosis=float(clean_net.kurtosis() + 3.0) if len(clean_net) > 3 else 3.0,
-            )
-        ),
+        "probabilistic_sharpe_ratio": float(deflated_sharpe_ratio(clean_net, n_trials=1)),
         "ic_decay_days": ic_decay_days,
         "break_even_aum_usd": break_even,
         "risk_attribution_pct": _summary_risk_pct(risk_decomposition),
@@ -306,7 +298,7 @@ def run_report(
     print("alpha: 12-1 momentum, decile spread, daily rebalance, equal weight")
     print(f"gross_sharpe: {summary['gross_sharpe']:.2f}")
     print(f"net_sharpe: {summary['net_sharpe']:.2f} (after 5 bps + 2 bps slippage)")
-    print(f"deflated_sharpe: {summary['deflated_sharpe']:.2f}")
+    print(f"probabilistic_sharpe_ratio: {summary['probabilistic_sharpe_ratio']:.2f}")
     print(f"t_stat (Newey-West, lag=5): {summary['alpha_t_stat']:.2f}")
     print(
         "risk_attribution_pct: "
