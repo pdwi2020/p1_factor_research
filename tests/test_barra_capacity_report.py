@@ -76,6 +76,7 @@ def test_run_barra_capacity_report_smoke(tmp_path) -> None:
     assert "gross_sharpe" not in summary
     assert "net_sharpe" not in summary
     assert summary["first_nonpositive_horizon"] in {1, 5, 21, 63, 126, None}
+    assert summary["average_daily_one_way_turnover"] > 0.0
     assert not (tmp_path / "memo.md").exists()
 
 

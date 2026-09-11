@@ -242,6 +242,7 @@ def run_report(
         "alpha_t_stat": float(newey_west_mean_tstat(clean_net.to_numpy(dtype=float), 5)) if len(clean_net) > 1 else 0.0,
         "probabilistic_sharpe_ratio": float(deflated_sharpe_ratio(clean_net, n_trials=1)),
         "first_nonpositive_horizon": first_nonpositive_horizon(decay),
+        "average_daily_one_way_turnover": float(turnover.mean()),
         "break_even_aum_usd": break_even,
         "risk_attribution_pct": _summary_risk_pct(risk_decomposition),
         "alpha_pvalue_one_sided": float(one_sided_mean_pvalues(pd.DataFrame({"momentum_net": clean_net}))["momentum_net"])
@@ -269,6 +270,7 @@ def run_report(
     print(f"n_live: {summary['n_live']}")
     print(f"gross_annualized_sharpe: {summary['gross_annualized_sharpe']:.2f}")
     print(f"net_annualized_sharpe: {summary['net_annualized_sharpe']:.2f} (after 5 bps + 2 bps slippage)")
+    print(f"average_daily_one_way_turnover: {summary['average_daily_one_way_turnover']:.4f}")
     print(f"probabilistic_sharpe_ratio: {summary['probabilistic_sharpe_ratio']:.2f}")
     print(f"t_stat (Newey-West, lag=5): {summary['alpha_t_stat']:.2f}")
     print(
