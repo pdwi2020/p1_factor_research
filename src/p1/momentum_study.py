@@ -303,6 +303,11 @@ def _sharpe_interval(returns: pd.Series, confidence: float = 0.95) -> tuple[floa
     return annualized - critical * standard_error, annualized + critical * standard_error
 
 
+def _wealth_from_returns(returns: pd.Series) -> pd.Series:
+    values = (1.0 + returns).cumprod().to_numpy(dtype=float)
+    return pd.Series(np.concatenate(([1.0], values)))
+
+
 def variant_statistics(
     sample: pd.DataFrame,
     *,
@@ -324,7 +329,7 @@ def variant_statistics(
         "net_sharpe_ci_upper": ci_upper,
         "newey_west_lag": nw_lag,
         "newey_west_t": nw_t,
-        "net_max_drawdown": max_drawdown((1.0 + net).cumprod()),
+        "net_max_drawdown": max_drawdown(_wealth_from_returns(net)),
         "average_daily_one_way_turnover": float(sample["turnover"].reindex(net.index).mean()),
         "net_hit_rate": float(net.gt(0.0).mean()),
         "probabilistic_sharpe_ratio": probabilistic_sharpe_ratio(net),
@@ -439,19 +444,25 @@ def build_crash_table(
     wml = french_momentum[momentum_column].loc[pd.Timestamp(study["test_start"]) : pd.Timestamp(study["test_end"])]
     shared_dates = evaluated_samples["raw_unscaled_monthly"].index.intersection(wml.index)
     worst_dates = wml.reindex(shared_dates).dropna().nsmallest(10).index
-    events: list[tuple[str, str, pd.Timestamp, pd.Timestamp]] = [
-        (str(row["name"]), "window", pd.Timestamp(row["start"]), pd.Timestamp(row["end"]))
+    events: list[tuple[str, str, pd.Timestamp, pd.Timestamp, float]] = [
+        (str(row["name"]), "window", pd.Timestamp(row["start"]), pd.Timestamp(row["end"]), float("nan"))
         for row in config["crashes"]
     ]
     events.extend(
-        (f"wml_worst_{rank:02d}", "worst_wml_day", pd.Timestamp(date), pd.Timestamp(date))
+        (
+            f"wml_worst_{rank:02d}",
+            "worst_wml_day",
+            pd.Timestamp(date),
+            pd.Timestamp(date),
+            float(wml.loc[date]),
+        )
         for rank, date in enumerate(worst_dates, start=1)
     )
     rows: list[dict[str, object]] = []
-    for event, event_type, start, end in events:
+    for event, event_type, start, end, wml_return in events:
         for variant in variants:
             returns = evaluated_samples[variant]["net_return"].loc[start:end].dropna()
-            wealth = (1.0 + returns).cumprod()
+            wealth = _wealth_from_returns(returns)
             rows.append(
                 {
                     "event": event,
@@ -460,8 +471,9 @@ def build_crash_table(
                     "start": start.date().isoformat(),
                     "end": end.date().isoformat(),
                     "observations": int(len(returns)),
-                    "cumulative_net_return": float(wealth.iloc[-1] - 1.0) if len(wealth) else float("nan"),
-                    "net_max_drawdown": max_drawdown(wealth) if len(wealth) else float("nan"),
+                    "wml_return": wml_return,
+                    "cumulative_net_return": float(wealth.iloc[-1] - 1.0) if len(returns) else float("nan"),
+                    "net_max_drawdown": max_drawdown(wealth) if len(returns) else float("nan"),
                 }
             )
     return pd.DataFrame(rows)

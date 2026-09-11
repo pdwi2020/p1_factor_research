@@ -26,6 +26,7 @@ def test_default_config_fixes_eight_trials() -> None:
 def test_variant_statistics_uses_eight_trial_dsr() -> None:
     dates = pd.bdate_range("2017-01-03", periods=400)
     net = pd.Series(0.0003 + 0.01 * np.sin(np.arange(len(dates))), index=dates)
+    net.iloc[0] = -0.10
     sample = pd.DataFrame(
         {
             "gross_return": net + 0.0001,
@@ -38,6 +39,7 @@ def test_variant_statistics_uses_eight_trial_dsr() -> None:
     statistics = variant_statistics(sample, sharpe_variance=0.0025, n_trials=8)
 
     assert statistics["dsr_n_trials"] == 8
+    assert np.isclose(float(statistics["net_max_drawdown"]), -0.10)
     assert statistics["deflated_sharpe_ratio"] == deflated_sharpe_ratio(
         net,
         n_trials=8,
