@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from p1.capacity import CAPACITY_COLUMNS, compute_implementation_shortfall, estimate_capacity
+from p1.capacity import CAPACITY_COLUMNS, compute_implementation_shortfall, estimate_capacity, plot_capacity_curve
 
 
 def _capacity_inputs(length: int = 24) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series]:
@@ -18,29 +18,35 @@ def _capacity_inputs(length: int = 24) -> tuple[pd.Series, pd.Series, pd.Series,
     return alpha, turnover, adv, price
 
 
-def test_estimate_capacity_happy_path_writes_curve(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_estimate_capacity_happy_path_is_pure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     result = estimate_capacity(*_capacity_inputs(), n_aum_levels=8, max_aum=1e8)
 
     assert list(result.columns) == CAPACITY_COLUMNS
     assert len(result) == 8
     assert result["net_alpha"].le(result["gross_alpha"]).all()
-    assert (tmp_path / "results" / "capacity_curve.png").exists()
+    assert not (tmp_path / "results").exists()
 
 
-def test_estimate_capacity_empty_input_returns_empty_frame(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_estimate_capacity_empty_input_returns_empty_frame() -> None:
     empty = pd.Series(dtype=float)
 
     result = estimate_capacity(empty, empty, empty, empty)
 
     assert result.empty
     assert list(result.columns) == CAPACITY_COLUMNS
-    assert not (tmp_path / "results" / "capacity_curve.png").exists()
 
 
-def test_net_alpha_degrades_monotonically_with_aum(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_plot_capacity_curve_uses_explicit_output_path(tmp_path: Path) -> None:
+    result = estimate_capacity(*_capacity_inputs(), n_aum_levels=8, max_aum=1e8)
+    output_path = tmp_path / "figures" / "capacity.png"
+
+    plot_capacity_curve(result, output_path)
+
+    assert output_path.exists()
+
+
+def test_net_alpha_degrades_monotonically_with_aum() -> None:
     result = estimate_capacity(*_capacity_inputs(), n_aum_levels=10, max_aum=1e9)
 
     assert result["aum"].is_monotonic_increasing
@@ -48,8 +54,7 @@ def test_net_alpha_degrades_monotonically_with_aum(tmp_path: Path, monkeypatch: 
     assert result["degradation_pct"].is_monotonic_increasing
 
 
-def test_break_even_point_is_finite_for_high_impact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_break_even_point_is_finite_for_high_impact() -> None:
     result = estimate_capacity(*_capacity_inputs(), impact_coef=10_000.0, n_aum_levels=12, max_aum=1e10)
 
     assert result["break_even_point"].notna().all()

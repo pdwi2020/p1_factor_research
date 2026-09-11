@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -12,7 +11,7 @@ import pandas as pd
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from p1.capacity import estimate_capacity
+from p1.capacity import estimate_capacity, plot_capacity_curve
 from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.metrics import _newey_west_mean_tstat, first_nonpositive_horizon, ic_decay, sharpe_ratio
 from p1.multiple_testing import bonferroni_threshold, one_sided_mean_pvalues
@@ -195,23 +194,16 @@ def _run_capacity_curve(
     active = weights.unstack("ticker").sort_index().reindex(index=prices.index, columns=prices.columns).fillna(0.0).ne(0.0)
     adv = volume.where(active).mean(axis=1).fillna(volume.mean(axis=1)).fillna(1_000_000.0)
     mean_price = prices.where(active).mean(axis=1).fillna(prices.mean(axis=1)).fillna(1.0)
-    generated = out_dir / "results" / "capacity_curve.png"
-    old_cwd = Path.cwd()
     out_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chdir(out_dir)
-        curve = estimate_capacity(
-            alpha_series=gross_returns,
-            turnover_series=turnover * 1_000_000.0,
-            adv_series=adv,
-            price_series=mean_price,
-            n_aum_levels=21,
-            max_aum=1_000_000_000.0,
-        )
-    finally:
-        os.chdir(old_cwd)
-    if generated.exists():
-        generated.replace(out_dir / "capacity_curve.png")
+    curve = estimate_capacity(
+        alpha_series=gross_returns,
+        turnover_series=turnover * 1_000_000.0,
+        adv_series=adv,
+        price_series=mean_price,
+        n_aum_levels=21,
+        max_aum=1_000_000_000.0,
+    )
+    plot_capacity_curve(curve, out_dir / "capacity_curve.png")
     return curve
 def _summary_risk_pct(risk_decomp: pd.DataFrame) -> dict[str, float]:
     if risk_decomp.empty:

@@ -51,7 +51,9 @@ def _break_even_aum(aum_grid: np.ndarray, net_alpha: np.ndarray) -> float:
     return float(x0 + weight * (x1 - x0))
 
 
-def _write_capacity_figure(result: pd.DataFrame, output_path: Path) -> None:
+def plot_capacity_curve(result: pd.DataFrame, output_path: Path) -> None:
+    """Write a capacity curve to an explicit output path."""
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fig, ax = plt.subplots(figsize=(8, 5))
     if not result.empty:
@@ -129,7 +131,6 @@ def estimate_capacity(
             "degradation_pct": degradation_pct,
         }
     )
-    _write_capacity_figure(result, Path("results") / "capacity_curve.png")
     return result
 
 
