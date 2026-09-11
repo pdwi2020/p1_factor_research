@@ -16,19 +16,6 @@ from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.metrics import _newey_west_mean_tstat, first_nonpositive_horizon, ic_decay, sharpe_ratio
 from p1.multiple_testing import bonferroni_threshold, one_sided_mean_pvalues
 from p1.risk_model import BARRAStyleRiskModel, prepare_cross_section
-SECTION_HEADER = "## Russell-3000 risk decomposition and capacity"
-MEMO_TEMPLATE = """## Russell-3000 risk decomposition and capacity
-This week extends the project from infrastructure into a first live read on a broad US equity universe. The working universe comes from the iShares Russell 3000 ETF (`IWV`) equity basket. The raw source list contained 2,585 names; after ticker normalization and request hygiene, 2,582 names were actually sent through the market-data pull; 2,539 names resolved cleanly in the final panel. That is 98.3% coverage against requested names and 98.2% against the sourced basket, which is good enough for a first research-quality cut and materially broader than the earlier bounded smoke runs. The live price panel used here spans {{date_range}} and is therefore long enough to estimate a simple BARRA-style cross-sectional risk model, but still short enough that every statistical claim should be treated as provisional rather than durable.
-
-The alpha choice is deliberately narrow: a daily-rebalanced 12-1 momentum decile spread built only from price history. Concretely, the signal is the cross-sectional rank of the log return from `t-252` to `t-21`, then formed into an equal-weight long top decile versus short bottom decile portfolio with dollar neutrality at the book level. This is the most disciplined factor we can compute today from the Russell panel without pretending we already have point-in-time fundamentals wired into the new universe. Richer parts of the factor zoo, including earnings-based and accrual-based signals, remain relevant, but they depend on a fundamentals ingestion path that is not yet attached to the Russell-3000 panel. Price momentum is therefore the right bridge: economically standard, easy to audit, and honest about the current data boundary.
-
-On this first live run, the momentum spread produces a gross daily Sharpe of {{gross_sharpe}} and a net Sharpe of {{net_sharpe}} after charging 5 bps of spread plus 2 bps of slippage per unit of turnover. The Newey-West t-statistic at lag 5 is {{alpha_t_stat}}, while the probabilistic Sharpe ratio is {{probabilistic_sharpe_ratio}}. The latter matters more than the raw Sharpe here. With only about two years of daily data, sampling error is still large, so a moderate in-sample Sharpe should not be read as strong evidence of a persistent edge. The IC profile also decays quickly: rank IC turns non-positive by approximately day {{ic_decay_days}} in the current estimate. Taken together, the right interpretation is not “momentum is solved,” but “the broad-universe pipeline can now produce concrete, auditable numbers from real data.”
-
-The BARRA decomposition is similarly useful because it shows what kind of risk the portfolio is actually carrying. The fitted style block includes size, market beta, realized volatility, and momentum; sector exposures come from the `universe.csv` sector labels. The aggregated variance split is currently style {{style_pct}}%, sector {{sector_pct}}%, and specific {{specific_pct}}%. That pattern is plausible for a single-factor long-short portfolio on a universe this large. Even after standardizing exposures cross-sectionally, specific risk should dominate a simple signal that intentionally ignores richer company information. A momentum book will still pick up style structure, especially through the explicit momentum factor and its covariance with size and volatility, but the idiosyncratic bucket remains the main source of total variance in a first-pass implementation.
-
-Capacity should be interpreted with the same caution. The Almgren-Chriss style sweep reports a break-even AUM of roughly ${{break_even_aum_m}}M, based on the existing repo implementation and a log-spaced grid from $1M to $1B. This number is directionally useful but not production-grade. The current estimate assumes a constant participation-rate style liquidity mapping and compresses trading into a single reduced-form impact curve. It does not yet model name-level scheduling, crowding, intraday seasonality, or endogenous turnover changes as capital scales. In other words, the output is a disciplined first benchmark for “how quickly does edge erode under a simple impact assumption,” not a final statement of deployable capacity.
-
-The main result of Week 4 is therefore operational as much as economic. We now have a Russell-3000 panel on disk, a reusable runner that pushes that panel through a BARRA-style risk decomposition and a capacity report, artifact outputs in `results/russell3000_barra_capacity/`, and memo text that is tied to machine-written summary files rather than hand-entered placeholders. That closes an important loop in the project. The next step is not to overclaim from two years of price-only history, but to extend the same universe with point-in-time fundamentals so the broader factor zoo can be tested on the same real panel and compared on equal footing."""
 class ReportInputError(RuntimeError): ...
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -44,7 +31,6 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--start", required=True)
     parser.add_argument("--end", required=True)
-    parser.add_argument("--memo-path", type=Path, default=Path(__file__).resolve().parents[2] / "memo.md")
     return parser.parse_args(argv)
 def _stack(frame: pd.DataFrame, name: str) -> pd.Series:
     series = frame.stack(future_stack=True).rename(name).sort_index()
@@ -219,41 +205,12 @@ def _summary_risk_pct(risk_decomp: pd.DataFrame) -> dict[str, float]:
         "sector": float(100.0 * totals["sector_variance"] / total),
         "specific": float(100.0 * totals["specific_variance"] / total),
     }
-def _fill_section(summary: dict[str, object]) -> str:
-    replacements = {
-        "date_range": str(summary["date_range"]),
-        "gross_sharpe": f"{summary['gross_annualized_sharpe']:.2f}",
-        "net_sharpe": f"{summary['net_annualized_sharpe']:.2f}",
-        "alpha_t_stat": f"{summary['alpha_t_stat']:.2f}",
-        "probabilistic_sharpe_ratio": f"{summary['probabilistic_sharpe_ratio']:.2f}",
-        "ic_decay_days": (
-            str(summary["first_nonpositive_horizon"])
-            if summary["first_nonpositive_horizon"] is not None
-            else "not observed"
-        ),
-        "style_pct": f"{summary['risk_attribution_pct']['momentum'] + summary['risk_attribution_pct']['other_style']:.1f}",
-        "sector_pct": f"{summary['risk_attribution_pct']['sector']:.1f}",
-        "specific_pct": f"{summary['risk_attribution_pct']['specific']:.1f}",
-        "break_even_aum_m": f"{float(summary['break_even_aum_usd']) / 1_000_000.0:.2f}",
-    }
-    section = MEMO_TEMPLATE
-    for key, value in replacements.items():
-        section = section.replace(f"{{{{{key}}}}}", value)
-    return section
-def _update_memo(memo_path: Path, summary: dict[str, object]) -> None:
-    memo_path.parent.mkdir(parents=True, exist_ok=True)
-    existing = memo_path.read_text() if memo_path.exists() else "# P1 Memo\n"
-    section = _fill_section(summary)
-    if SECTION_HEADER in existing:
-        existing = existing[: existing.index(SECTION_HEADER)].rstrip()
-    memo_path.write_text(f"{existing}\n\n{section}\n")
 def run_report(
     panel_dir: Path,
     universe_csv: Path,
     out_dir: Path,
     start: str,
     end: str,
-    memo_path: Path | None = None,
 ) -> dict[str, object]:
     prices, volume, universe = _load_inputs(panel_dir, universe_csv, start, end)
     momentum = compute_momentum_signal(prices)
@@ -298,10 +255,6 @@ def run_report(
     capacity_curve.to_csv(out_dir / "capacity_curve.csv", index=False)
     decay.to_csv(out_dir / "ic_decay.csv", index_label="horizon")
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
-    if memo_path is not None:
-        summary = json.loads((out_dir / "summary.json").read_text())
-        _update_memo(memo_path, summary)
-
     risk_pct = summary["risk_attribution_pct"]
     print("BARRA / CAPACITY REPORT")
     print("universe: russell3000")
@@ -324,7 +277,7 @@ def run_report(
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     try:
-        run_report(args.panel_dir, args.universe_csv, args.out_dir, args.start, args.end, args.memo_path)
+        run_report(args.panel_dir, args.universe_csv, args.out_dir, args.start, args.end)
     except ReportInputError as exc:
         print(str(exc), file=sys.stderr)
         return 1

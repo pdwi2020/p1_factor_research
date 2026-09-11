@@ -41,7 +41,6 @@ def _write_synthetic_panel(tmp_path):
 def test_run_barra_capacity_report_smoke(tmp_path) -> None:
     panel_dir, universe_csv = _write_synthetic_panel(tmp_path)
     out_dir = tmp_path / "results"
-    memo_path = tmp_path / "memo.md"
 
     code = main(
         [
@@ -55,8 +54,6 @@ def test_run_barra_capacity_report_smoke(tmp_path) -> None:
             "2024-01-02",
             "--end",
             "2024-03-25",
-            "--memo-path",
-            str(memo_path),
         ]
     )
 
@@ -79,7 +76,7 @@ def test_run_barra_capacity_report_smoke(tmp_path) -> None:
     assert "gross_sharpe" not in summary
     assert "net_sharpe" not in summary
     assert summary["first_nonpositive_horizon"] in {1, 5, 21, 63, 126, None}
-    assert "## Russell-3000 risk decomposition and capacity" in memo_path.read_text()
+    assert not (tmp_path / "memo.md").exists()
 
 
 def test_compute_momentum_signal() -> None:
