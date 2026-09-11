@@ -9,7 +9,7 @@ from p1 import universe_source
 
 
 def test_normalize_tickers() -> None:
-    tickers = [" brk.b ", "AAPL", "BRK.B", " msft ", ""]
+    tickers = [" brk.b ", "AAPL", "BRK.B", " brk b ", " msft ", ""]
 
     normalized = universe_source.normalize_tickers(tickers)
 
@@ -82,20 +82,13 @@ def test_fetch_iwv_parsed(monkeypatch) -> None:
         },
     ]
 
-    for shares_column in ("Quantity", "Shares"):
+    for shares_column, metadata_rows in (("Quantity", 3), ("Shares", 11)):
+        metadata = [f"metadata row {index}" for index in range(metadata_rows)]
         payload = "\n".join(
-            [
-                "meta1",
-                "meta2",
-                "meta3",
-                "meta4",
-                "meta5",
-                "meta6",
-                "meta7",
-                "meta8",
-                "meta9",
+            metadata
+            + [
                 f"Ticker,Name,Sector,Asset Class,Weight (%),{shares_column}",
-                "AAPL,Apple Inc,Information Technology,Equity,3.5,100",
+                'AAPL,Apple Inc,Information Technology,Equity,3.5,"1,234.00"',
                 ",Missing,Information Technology,Equity,1.0,50",
                 "BIL,Cash Placeholder,Cash and/or Derivatives,Cash,0.2,10",
                 "MSFT,Microsoft Corp,Information Technology,Equity,2.8,80",
@@ -110,7 +103,31 @@ def test_fetch_iwv_parsed(monkeypatch) -> None:
 
         result = universe_source.fetch_ishares_iwv_holdings()
 
-        assert result.to_dict(orient="records") == expected
+        assert result.to_dict(orient="records") == [
+            {**expected[0], "shares": 1234.0},
+            expected[1],
+        ]
+
+
+def test_fetch_iwv_normalizes_space_separated_ticker(monkeypatch) -> None:
+    payload = "\n".join(
+        [
+            "iShares Russell 3000 ETF",
+            "Ticker,Name,Sector,Asset Class,Weight (%),Quantity",
+            '"BRK B",Berkshire Hathaway,Financials,Equity,1.2,"10,000.00"',
+        ]
+    )
+
+    class FakeResponse:
+        status_code = 200
+        text = payload
+
+    monkeypatch.setattr(universe_source.requests, "get", lambda *args, **kwargs: FakeResponse())
+
+    result = universe_source.fetch_ishares_iwv_holdings()
+
+    assert result.loc[0, "ticker"] == "BRK-B"
+    assert result.loc[0, "shares"] == 10_000.0
 
 
 def test_fetch_sp500_sets_user_agent(monkeypatch) -> None:

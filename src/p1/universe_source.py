@@ -11,7 +11,7 @@ import requests
 LOGGER = logging.getLogger(__name__)
 IWV_HOLDINGS_URL = (
     "https://www.ishares.com/us/products/239714/ishares-russell-3000-etf/"
-    "1467271812596.ajax?fileType=csv&fileName=IWV_holdings&dataType=fund"
+    "latest-holdings.csv"
 )
 SP500_WIKI_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
 UNIVERSE_COLUMNS = ["ticker", "name", "sector", "weight_pct", "shares"]
@@ -37,7 +37,7 @@ def _normalise_ticker(ticker: object) -> str:
     """Convert a raw symbol to the canonical yfinance-compatible format."""
     if ticker is None or pd.isna(ticker):
         return ""
-    return str(ticker).strip().upper().replace(".", "-")
+    return str(ticker).strip().upper().replace(".", "-").replace(" ", "-")
 
 
 def normalize_tickers(tickers: list[str]) -> list[str]:
@@ -56,7 +56,7 @@ def normalize_tickers(tickers: list[str]) -> list[str]:
 def fetch_ishares_iwv_holdings() -> pd.DataFrame:
     """Fetch and normalise the iShares IWV holdings export."""
     try:
-        response = requests.get(IWV_HOLDINGS_URL, timeout=30)
+        response = requests.get(IWV_HOLDINGS_URL, headers={"Accept": "text/csv"}, timeout=30)
     except requests.RequestException as exc:
         status_code = getattr(getattr(exc, "response", None), "status_code", None)
         if status_code is not None:
@@ -66,8 +66,16 @@ def fetch_ishares_iwv_holdings() -> pd.DataFrame:
     if response.status_code != 200:
         raise RuntimeError(f"IWV holdings HTTP {response.status_code}")
 
+    lines = response.text.splitlines()
+    header_index = next(
+        (index for index, line in enumerate(lines) if line.lstrip("\ufeff").startswith("Ticker,")),
+        None,
+    )
+    if header_index is None:
+        raise RuntimeError("IWV holdings parse failed: holdings header not found")
+
     try:
-        holdings = pd.read_csv(io.StringIO(response.text), skiprows=9)
+        holdings = pd.read_csv(io.StringIO("\n".join(lines[header_index:])))
     except Exception as exc:  # noqa: BLE001 - parse boundary should surface a clean error.
         raise RuntimeError(f"IWV holdings parse failed: {exc}") from exc
 
@@ -86,11 +94,17 @@ def fetch_ishares_iwv_holdings() -> pd.DataFrame:
 
     return pd.DataFrame(
         {
-            "ticker": filtered["Ticker"].astype("string").fillna("").str.strip(),
+            "ticker": filtered["Ticker"].map(_normalise_ticker),
             "name": filtered["Name"].astype("string").fillna("").str.strip(),
             "sector": filtered["Sector"].astype("string").fillna("").str.strip(),
-            "weight_pct": pd.to_numeric(filtered["Weight (%)"], errors="coerce"),
-            "shares": pd.to_numeric(filtered[shares_column], errors="coerce"),
+            "weight_pct": pd.to_numeric(
+                filtered["Weight (%)"].astype("string").str.replace(",", "", regex=False),
+                errors="coerce",
+            ),
+            "shares": pd.to_numeric(
+                filtered[shares_column].astype("string").str.replace(",", "", regex=False),
+                errors="coerce",
+            ),
         },
         columns=UNIVERSE_COLUMNS,
     ).reset_index(drop=True)
