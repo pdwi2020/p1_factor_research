@@ -1,0 +1,22 @@
+{
+  "alpha_annualized_sharpe": 0.442910656216541,
+  "gross_annualized_sharpe": 0.442910656216541,
+  "net_annualized_sharpe": 0.37875495277631993,
+  "alpha_t_stat": 0.43125237193031235,
+  "probabilistic_sharpe_ratio": 0.6393803445553712,
+  "first_nonpositive_horizon": 126,
+  "average_daily_one_way_turnover": 0.048496307730938805,
+  "break_even_aum_usd": null,
+  "risk_attribution_pct": {
+    "momentum": 68.26033293697161,
+    "other_style": 8.373208468920936,
+    "sector": 4.5801478123405905,
+    "specific": 18.786310781766865
+  },
+  "alpha_pvalue_one_sided": 0.35978700861242807,
+  "bonferroni_threshold_5pct": 0.05,
+  "date_range": "2024-04-19 -- 2026-04-17",
+  "live_start": "2025-05-22",
+  "n_live": 227,
+  "tickers": 2539
+}
