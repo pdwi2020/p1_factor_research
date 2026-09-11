@@ -9,7 +9,7 @@ from p1.run_barra_capacity_report import compute_momentum_signal, decompose_vari
 
 
 def _write_synthetic_panel(tmp_path):
-    dates = pd.bdate_range("2024-01-02", periods=60)
+    dates = pd.bdate_range("2024-01-02", periods=320)
     tickers = [f"T{i:02d}" for i in range(10)]
     panel_dir = tmp_path / "panel"
     panel_dir.mkdir()
@@ -35,11 +35,11 @@ def _write_synthetic_panel(tmp_path):
     pd.DataFrame(long_rows).to_parquet(panel_dir / "panel_long.parquet")
     universe_csv = tmp_path / "universe.csv"
     pd.DataFrame(universe_rows).to_csv(universe_csv, index=False)
-    return panel_dir, universe_csv
+    return panel_dir, universe_csv, dates
 
 
 def test_run_barra_capacity_report_smoke(tmp_path) -> None:
-    panel_dir, universe_csv = _write_synthetic_panel(tmp_path)
+    panel_dir, universe_csv, dates = _write_synthetic_panel(tmp_path)
     out_dir = tmp_path / "results"
 
     code = main(
@@ -53,7 +53,7 @@ def test_run_barra_capacity_report_smoke(tmp_path) -> None:
             "--start",
             "2024-01-02",
             "--end",
-            "2024-03-25",
+            dates[-1].date().isoformat(),
         ]
     )
 
@@ -69,8 +69,8 @@ def test_run_barra_capacity_report_smoke(tmp_path) -> None:
         assert (out_dir / name).exists()
     summary = json.loads((out_dir / "summary.json").read_text())
     assert isinstance(summary["risk_attribution_pct"], dict)
-    assert summary["n_live"] == 10
-    assert summary["live_start"] == "2024-03-12"
+    assert summary["n_live"] == len(dates) - 273
+    assert summary["live_start"] == dates[273].date().isoformat()
     assert "gross_annualized_sharpe" in summary
     assert "net_annualized_sharpe" in summary
     assert "gross_sharpe" not in summary
@@ -93,6 +93,15 @@ def test_compute_momentum_signal() -> None:
     last = momentum.xs(dates[-1], level="date")
 
     assert last["WIN"] > last["LOSE"]
+
+
+def test_compute_momentum_signal_requires_full_history() -> None:
+    dates = pd.bdate_range("2023-01-02", periods=272)
+    prices = pd.DataFrame({"A": np.linspace(10.0, 20.0, len(dates))}, index=dates)
+
+    momentum = compute_momentum_signal(prices)
+
+    assert momentum.dropna().empty
 
 
 def test_risk_attribution_sums_to_total() -> None:

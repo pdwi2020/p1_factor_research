@@ -16,14 +16,19 @@ from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.metrics import _newey_west_mean_tstat, first_nonpositive_horizon, ic_decay, sharpe_ratio
 from p1.multiple_testing import bonferroni_threshold, one_sided_mean_pvalues
 from p1.risk_model import BARRAStyleRiskModel, prepare_cross_section
+
+
+MOMENTUM_LOOKBACK_DAYS = 252
+MOMENTUM_SKIP_DAYS = 21
+
+
 class ReportInputError(RuntimeError): ...
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Run a Russell-3000 BARRA risk decomposition and Almgren-Chriss capacity report using a "
             "price-only 12-1 momentum signal. The alpha is the cross-sectional rank of the log return "
-            "from t-252 to t-21; on shorter synthetic samples the lookback contracts just enough to keep "
-            "a small post-skip sample alive, while real Russell runs use the full 252/21 specification."
+            "from t-252 to t-21."
         )
     )
     parser.add_argument("--panel-dir", required=True, type=Path)
@@ -36,12 +41,11 @@ def _stack(frame: pd.DataFrame, name: str) -> pd.Series:
     series = frame.stack(future_stack=True).rename(name).sort_index()
     series.index = series.index.set_names(["date", "ticker"])
     return series
-def compute_momentum_signal(prices: pd.DataFrame, lookback: int = 252, skip: int = 21, min_valid_dates: int = 10) -> pd.Series:
+def compute_momentum_signal(prices: pd.DataFrame) -> pd.Series:
     if prices.empty:
         return pd.Series(dtype=float, name="momentum")
-    effective_lookback = min(lookback, max(len(prices.index) - skip - min_valid_dates, 1))
-    lagged = np.log(prices.shift(skip).clip(lower=1e-12))
-    base = np.log(prices.shift(effective_lookback + skip).clip(lower=1e-12))
+    lagged = np.log(prices.shift(MOMENTUM_SKIP_DAYS).clip(lower=1e-12))
+    base = np.log(prices.shift(MOMENTUM_LOOKBACK_DAYS + MOMENTUM_SKIP_DAYS).clip(lower=1e-12))
     raw = lagged - base
     ranked = raw.rank(axis=1, pct=True, method="average").where(raw.notna())
     return _stack(ranked, "momentum")
