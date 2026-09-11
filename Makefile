@@ -1,4 +1,4 @@
-.PHONY: install test lint download panel panel-long baseline figures reproduce clean
+.PHONY: install test lint download french panel panel-long baseline figures reproduce clean
 
 PYTHON ?= python3
 P1_CONFIG ?= configs/p1_config.yaml
@@ -14,6 +14,7 @@ PANEL_LONG_DIR ?= $(P1_DATA_DIR)/panel_r3000_2007
 PANEL_LONG_CACHE_DIR ?= $(P1_DATA_DIR)/cache/yfinance
 PANEL_LONG_START ?= 2007-01-01
 PANEL_LONG_END ?= 2026-04-17
+FRENCH_DIR ?= $(P1_DATA_DIR)/french
 
 export PYTHONPATH := $(CURDIR)/src
 export P1_DATA_DIR
@@ -30,6 +31,9 @@ lint:
 
 download:
 	$(PYTHON) -m p1.data_loader $(P1_CONFIG)
+
+french:
+	$(PYTHON) -m p1.french_data --out-dir "$(FRENCH_DIR)"
 
 panel:
 	$(PYTHON) -m p1.run_russell_factor_panel \
