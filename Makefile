@@ -52,3 +52,4 @@ reproduce: baseline figures
 clean:
 	rm -rf .coverage .pytest_cache .ruff_cache build dist htmlcov
 	find src tests scripts -type d -name __pycache__ -prune -exec rm -rf {} +
+	find src -maxdepth 1 -type d -name '*.egg-info' -prune -exec rm -rf {} +

@@ -26,11 +26,15 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
-from p1.deflated_sharpe import deflated_sharpe_ratio
-from p1.factors import compute_accruals, compute_quality, compute_sue
-from p1.metrics import information_coefficient, newey_west_mean_tstat, sharpe_ratio
-from p1.multiple_testing import benjamini_hochberg, bonferroni_threshold
-from p1.run_barra_capacity_report import build_decile_weights, compute_momentum_signal, portfolio_timeseries
+from p1.deflated_sharpe import deflated_sharpe_ratio  # noqa: E402
+from p1.factors import compute_accruals, compute_quality, compute_sue  # noqa: E402
+from p1.metrics import information_coefficient, newey_west_mean_tstat, sharpe_ratio  # noqa: E402
+from p1.multiple_testing import benjamini_hochberg, bonferroni_threshold  # noqa: E402
+from p1.run_barra_capacity_report import (  # noqa: E402
+    build_decile_weights,
+    compute_momentum_signal,
+    portfolio_timeseries,
+)
 
 
 DATA_ROOT = Path(os.environ.get("P1_DATA_DIR", REPO_ROOT / "data")).expanduser().resolve()
@@ -109,6 +113,8 @@ def _as_panel(frame: pd.DataFrame) -> pd.DataFrame:
 def _forward_fill_to_index(target_index: pd.MultiIndex, series: pd.Series, name: str) -> pd.Series:
     if len(target_index) == 0:
         return pd.Series(dtype=float, name=name)
+    if series.dropna().empty:
+        return pd.Series(np.nan, index=target_index, dtype=float, name=name)
     aligned = pd.DataFrame(index=target_index).join(series.rename(name), how="left")
     return aligned.groupby(level="ticker")[name].ffill().rename(name)
 
@@ -224,7 +230,7 @@ def build_forward_returns(prices: pd.DataFrame, horizon: int) -> pd.Series:
 
 
 def build_bab_signal(prices: pd.DataFrame, logger: logging.Logger) -> tuple[pd.Series, str]:
-    returns = prices.pct_change()
+    returns = prices.pct_change(fill_method=None)
     benchmark_path = REPO_ROOT / "data" / "cache" / "yfinance" / "SPY.parquet"
     benchmark_label = "equal-weight Russell-3000 market proxy"
 
@@ -288,14 +294,20 @@ def build_factor_signal(
         earnings = fundamentals.get("earnings")
         if earnings is None:
             return None, "missing input column actual_eps / expected_eps (no earnings.parquet found)"
-        signal = _forward_fill_to_index(daily_index, compute_sue(earnings), factor_name)
+        raw_signal = compute_sue(earnings)
+        if raw_signal.dropna().empty:
+            return None, "earnings.parquet contains no usable SUE observations"
+        signal = _forward_fill_to_index(daily_index, raw_signal, factor_name)
         return signal, "SUE forward-filled from earnings.parquet"
 
     if factor_name == "sloan_accruals":
         balance_sheet = fundamentals.get("balance_sheet")
         if balance_sheet is None:
             return None, "missing input columns current_assets/current_liabilities/total_assets (no balance_sheet.parquet found)"
-        signal = _forward_fill_to_index(daily_index, -compute_accruals(balance_sheet), factor_name)
+        raw_signal = -compute_accruals(balance_sheet)
+        if raw_signal.dropna().empty:
+            return None, "balance_sheet.parquet contains no usable accrual observations"
+        signal = _forward_fill_to_index(daily_index, raw_signal, factor_name)
         return signal, "negative accruals forward-filled from balance_sheet.parquet"
 
     if factor_name == "qmj":
@@ -303,7 +315,10 @@ def build_factor_signal(
         balance_sheet = fundamentals.get("balance_sheet")
         if income_stmt is None or balance_sheet is None:
             return None, "missing input columns gross_profit or operating_income plus total_assets (no income_stmt.parquet found)"
-        signal = _forward_fill_to_index(daily_index, compute_quality(income_stmt, balance_sheet), factor_name)
+        raw_signal = compute_quality(income_stmt, balance_sheet)
+        if raw_signal.dropna().empty:
+            return None, "fundamental bundle contains no usable quality observations"
+        signal = _forward_fill_to_index(daily_index, raw_signal, factor_name)
         return signal, "quality forward-filled from income_stmt.parquet and balance_sheet.parquet"
 
     raise KeyError(f"Unsupported factor: {factor_name}")

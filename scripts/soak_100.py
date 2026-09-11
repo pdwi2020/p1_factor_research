@@ -19,7 +19,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from p1.yf_resilient import ResilientYFinance
+from p1.yf_resilient import ResilientYFinance  # noqa: E402
 
 
 TICKERS = [

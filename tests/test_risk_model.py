@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import pytest
-
 from p1.risk_model import BARRAStyleRiskModel, construct_sector_neutral_portfolio
 
 

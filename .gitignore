@@ -2,6 +2,7 @@ data/
 .venv/
 __pycache__/
 *.pyc
+*.egg-info/
 .DS_Store
 ._*
 *.parquet

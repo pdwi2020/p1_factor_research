@@ -96,8 +96,8 @@ def test_fetch_iwv_parsed(monkeypatch) -> None:
                 "meta9",
                 f"Ticker,Name,Sector,Asset Class,Weight (%),{shares_column}",
                 "AAPL,Apple Inc,Information Technology,Equity,3.5,100",
-                f",Missing,Information Technology,Equity,1.0,50",
-                f"BIL,Cash Placeholder,Cash and/or Derivatives,Cash,0.2,10",
+                ",Missing,Information Technology,Equity,1.0,50",
+                "BIL,Cash Placeholder,Cash and/or Derivatives,Cash,0.2,10",
                 "MSFT,Microsoft Corp,Information Technology,Equity,2.8,80",
             ]
         )

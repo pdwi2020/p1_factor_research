@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-from __future__ import annotations
-
-"""Render README figures from committed Russell-3000 research artifacts.
+"""Render README figures from published Russell-3000 research artifacts.
 
 The published Russell run stores its machine-written summary, BARRA decomposition,
 and capacity sweep under ``results/published``. If a full price
-panel is ever committed under ``results/``, the script will use it first. In this
-checkout only the raw Russell panel under ``data/panel_russell3000`` is available,
-so the script falls back there for the momentum, IC, and regime figures.
+panel exists under ``results/``, the script will use it first. Otherwise it reads
+the ignored local panel under ``$P1_DATA_DIR/panel_russell3000`` for the momentum,
+IC, and regime figures.
 """
+
+from __future__ import annotations
 
 import json
 import os
@@ -44,7 +44,8 @@ COLORS = {
     "grid": "#cbd5e1",
     "gross": "#2563eb",
     "net": "#ea580c",
-    "style": "#1d4ed8",
+    "momentum": "#1d4ed8",
+    "other_style": "#7c3aed",
     "sector": "#0f766e",
     "specific": "#c2410c",
     "slate": "#64748b",
@@ -134,13 +135,13 @@ def discover_price_panel() -> tuple[pd.DataFrame, str]:
     if result_wide:
         path = result_wide[0]
         prices = load_wide_price_panel(path)
-        note = f"Loaded price panel from committed results artifact: {path.relative_to(ROOT)}"
+        note = f"Loaded price panel from generated results artifact: {path.relative_to(ROOT)}"
         return prices, note
 
     if result_long:
         path = result_long[0]
         prices = load_long_price_panel(path)
-        note = f"Loaded price panel from committed long-form results artifact: {path.relative_to(ROOT)}"
+        note = f"Loaded price panel from generated long-form results artifact: {path.relative_to(ROOT)}"
         return prices, note
 
     wide_fallback = DATA_PANEL_DIR / "panel_adj_close.parquet"
@@ -149,7 +150,7 @@ def discover_price_panel() -> tuple[pd.DataFrame, str]:
     if wide_fallback.exists():
         prices = load_wide_price_panel(wide_fallback)
         note = (
-            "No full price panel is committed under results/, so the script falls back to "
+            "No price panel was found under results/, so the script falls back to "
             f"{wide_fallback.relative_to(ROOT)} for the raw Russell-3000 history."
         )
         return prices, note
@@ -162,7 +163,7 @@ def discover_price_panel() -> tuple[pd.DataFrame, str]:
         )
         return prices, note
 
-    raise FileNotFoundError("Could not find a committed Russell-3000 price panel under results/ or data/.")
+    raise FileNotFoundError("Could not find a local Russell-3000 price panel under results/ or the configured data directory.")
 
 
 def load_capacity_curve() -> pd.DataFrame:
@@ -185,24 +186,31 @@ def load_summary() -> dict[str, object]:
 def load_risk_percentages(summary: dict[str, object]) -> dict[str, float]:
     published = summary.get("risk_attribution_pct")
     if isinstance(published, dict):
-        momentum = float(published.get("momentum", 0.0))
+        momentum = float(published.get("momentum", published.get("style", 0.0)))
         other_style = float(published.get("other_style", 0.0))
         return {
-            "style": float(published.get("style", momentum + other_style)),
+            "momentum": momentum,
+            "other_style": other_style,
             "sector": float(published.get("sector", 0.0)),
             "specific": float(published.get("specific", 0.0)),
         }
 
     path = PUBLISHED_DIR / "risk_decomposition.csv"
     if not path.exists():
-        return {"style": 0.0, "sector": 0.0, "specific": 0.0}
+        return {"momentum": 0.0, "other_style": 0.0, "sector": 0.0, "specific": 0.0}
     risk = pd.read_csv(path)
-    totals = risk[["style_variance", "sector_variance", "specific_variance", "total_variance"]].sum()
+    if {"momentum_variance", "other_style_variance"}.issubset(risk.columns):
+        component_columns = ["momentum_variance", "other_style_variance", "sector_variance", "specific_variance"]
+    else:
+        component_columns = ["style_variance", "sector_variance", "specific_variance"]
+    totals = risk[[*component_columns, "total_variance"]].sum()
     total = float(totals["total_variance"])
     if total == 0.0:
-        return {"style": 0.0, "sector": 0.0, "specific": 0.0}
+        return {"momentum": 0.0, "other_style": 0.0, "sector": 0.0, "specific": 0.0}
+    momentum_variance = float(totals.get("momentum_variance", totals.get("style_variance", 0.0)))
     return {
-        "style": float(100.0 * totals["style_variance"] / total),
+        "momentum": 100.0 * momentum_variance / total,
+        "other_style": float(100.0 * totals.get("other_style_variance", 0.0) / total),
         "sector": float(100.0 * totals["sector_variance"] / total),
         "specific": float(100.0 * totals["specific_variance"] / total),
     }
@@ -310,10 +318,10 @@ def compute_regime_stats(prices: pd.DataFrame, gross: pd.Series, net: pd.Series)
         market_proxy = prices["SPY"].pct_change()
         source_note = "Regimes use SPY 21-day realized volatility, aggregated to month-end terciles."
     else:
-        # SPY is not in the committed Russell panel, so use the equal-weight universe return as a market proxy.
+        # SPY is not in the local Russell panel, so use the equal-weight universe return as a market proxy.
         market_proxy = prices.pct_change(fill_method=None).mean(axis=1, skipna=True)
         source_note = (
-            "SPY is not present in the committed panel, so regimes use the equal-weight Russell daily return "
+            "SPY is not present in the local panel, so regimes use the equal-weight Russell daily return "
             "proxy with month-end 21-day realized-vol terciles. The middle tercile is omitted from the chart."
         )
 
@@ -462,9 +470,9 @@ def plot_ic_decay(ic_decay: pd.DataFrame) -> None:
 
 
 def plot_barra_variance_decomposition(risk_pct: dict[str, float]) -> None:
-    labels = ["Style", "Sector", "Specific"]
-    values = [risk_pct["style"], risk_pct["sector"], risk_pct["specific"]]
-    palette = [COLORS["style"], COLORS["sector"], COLORS["specific"]]
+    labels = ["Momentum", "Other style", "Sector", "Specific"]
+    values = [risk_pct["momentum"], risk_pct["other_style"], risk_pct["sector"], risk_pct["specific"]]
+    palette = [COLORS["momentum"], COLORS["other_style"], COLORS["sector"], COLORS["specific"]]
 
     fig, ax = plt.subplots(figsize=(10, 2.9))
     left = 0.0
@@ -472,7 +480,8 @@ def plot_barra_variance_decomposition(risk_pct: dict[str, float]) -> None:
         ax.barh(["Variance"], [value], left=left, color=color, height=0.55)
         x_text = left + value / 2.0
         text_color = "white" if value >= 8.0 else COLORS["ink"]
-        ax.text(x_text, 0.0, f"{label}\n{value:.1f}%", ha="center", va="center", fontsize=10, color=text_color)
+        font_size = 8.5 if value < 10.0 else 10.0
+        ax.text(x_text, 0.0, f"{label}\n{value:.1f}%", ha="center", va="center", fontsize=font_size, color=text_color)
         left += value
 
     ax.set_xlim(0.0, 100.0)
@@ -483,7 +492,7 @@ def plot_barra_variance_decomposition(risk_pct: dict[str, float]) -> None:
     fig.text(
         0.01,
         -0.08,
-        "Published decomposition from results/published/summary.json. Style combines momentum and other style factors; all percentages come from the published run.",
+        "Published decomposition from results/published/summary.json. All percentages come directly from the published run.",
         fontsize=9,
         color=COLORS["slate"],
     )
