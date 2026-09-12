@@ -244,6 +244,32 @@ def _cost_kwargs(config: dict[str, object]) -> dict[str, float]:
     }
 
 
+def _variant_weights(
+    base_weights: pd.DataFrame,
+    stock_returns: pd.DataFrame,
+    *,
+    scaled: bool,
+    portfolio_config: dict[str, object],
+    implementation_lag_days: int = 0,
+) -> pd.DataFrame:
+    """Apply volatility scaling and an optional additional trading delay."""
+    if implementation_lag_days < 0:
+        raise ValueError("implementation lag must be non-negative")
+    weights = base_weights
+    if scaled:
+        gross = portfolio_returns(weights, stock_returns).where(weights.abs().sum(axis=1).gt(0.0))
+        scale = lagged_volatility_scale(
+            gross,
+            target_volatility=float(portfolio_config["target_volatility"]),
+            window=int(portfolio_config["volatility_window"]),
+            cap=float(portfolio_config["volatility_cap"]),
+        )
+        weights = weights.mul(scale.fillna(0.0), axis=0)
+    if implementation_lag_days:
+        weights = weights.shift(implementation_lag_days).fillna(0.0)
+    return weights
+
+
 def build_variant_coefficients(
     prices: pd.DataFrame,
     raw_close: pd.DataFrame,
@@ -260,17 +286,14 @@ def build_variant_coefficients(
     for signal_name in ("raw", "residual"):
         for frequency in ("monthly", "weekly"):
             base_weights = build_decile_portfolio(signals[signal_name], eligibility, frequency=frequency)
-            gross = portfolio_returns(base_weights, stock_returns)
-            live_gross = gross.where(base_weights.abs().sum(axis=1).gt(0.0))
-            scale = lagged_volatility_scale(
-                live_gross,
-                target_volatility=float(portfolio_config["target_volatility"]),
-                window=int(portfolio_config["volatility_window"]),
-                cap=float(portfolio_config["volatility_cap"]),
-            )
             for scaled in (False, True):
                 name = f"{signal_name}_{'scaled' if scaled else 'unscaled'}_{frequency}"
-                weights = base_weights.mul(scale.fillna(0.0), axis=0) if scaled else base_weights
+                weights = _variant_weights(
+                    base_weights,
+                    stock_returns,
+                    scaled=scaled,
+                    portfolio_config=portfolio_config,
+                )
                 output[name] = daily_cost_coefficients(
                     weights,
                     stock_returns,
@@ -627,16 +650,12 @@ def build_value_weighted_robustness(
         maximum_name_weight=0.05,
     )
     stock_returns = prices.pct_change(fill_method=None)
-    if spec.scaled:
-        gross = portfolio_returns(weights, stock_returns).where(weights.abs().sum(axis=1).gt(0.0))
-        portfolio_config = config["portfolio"]
-        scale = lagged_volatility_scale(
-            gross,
-            target_volatility=float(portfolio_config["target_volatility"]),
-            window=int(portfolio_config["volatility_window"]),
-            cap=float(portfolio_config["volatility_cap"]),
-        )
-        weights = weights.mul(scale.fillna(0.0), axis=0)
+    weights = _variant_weights(
+        weights,
+        stock_returns,
+        scaled=spec.scaled,
+        portfolio_config=config["portfolio"],
+    )
     coefficients = daily_cost_coefficients(
         weights,
         stock_returns,
@@ -659,6 +678,61 @@ def build_value_weighted_robustness(
         "observations": int(len(sample)),
         "net_annualized_sharpe": annualized_sharpe(sample["net_return"]),
     }
+
+
+def build_implementation_lag_robustness(
+    selected: str,
+    prices: pd.DataFrame,
+    raw_close: pd.DataFrame,
+    signals: dict[str, pd.DataFrame],
+    eligibility: pd.DataFrame,
+    half_spread: pd.DataFrame,
+    daily_volatility: pd.DataFrame,
+    adv: pd.DataFrame,
+    sharpe_variance: float,
+    config: dict[str, object],
+) -> pd.DataFrame:
+    """Evaluate the selected variant with one additional trading-day delay."""
+    spec = VARIANT_SPECS[selected]
+    stock_returns = prices.pct_change(fill_method=None)
+    base_weights = build_decile_portfolio(
+        signals[spec.signal],
+        eligibility,
+        frequency=spec.frequency,
+    )
+    weights = _variant_weights(
+        base_weights,
+        stock_returns,
+        scaled=spec.scaled,
+        portfolio_config=config["portfolio"],
+        implementation_lag_days=1,
+    )
+    coefficients = daily_cost_coefficients(
+        weights,
+        stock_returns,
+        half_spread,
+        daily_volatility,
+        adv,
+        raw_close,
+        **_cost_kwargs(config),
+    )
+    study = config["study"]
+    evaluated = apply_costs(
+        coefficients,
+        aum=float(study["reference_aum"]),
+        impact_coefficient=float(config["costs"]["impact_coefficient"]),
+    )
+    sample = _window_sample(evaluated, str(study["test_start"]), str(study["test_end"]))
+    row = {
+        "variant": selected,
+        "implementation_lag_days": 1,
+        **variant_statistics(
+            sample,
+            sharpe_variance=sharpe_variance,
+            n_trials=int(config["inference"]["trials"]),
+        ),
+    }
+    return pd.DataFrame([row])
 
 
 def _json_value(value: object) -> object:
@@ -805,10 +879,23 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
         adv,
         config,
     )
+    implementation_lag = build_implementation_lag_robustness(
+        selected,
+        prices,
+        raw_close,
+        signals,
+        eligibility,
+        half_spread,
+        daily_volatility,
+        adv,
+        sharpe_variance,
+        config,
+    )
 
     selection.to_csv(out_dir / "variants_selection.csv", index=False)
     test_table.to_csv(out_dir / "variants_test.csv", index=False)
     half_spread_table.to_csv(out_dir / "spread_half_robustness.csv", index=False)
+    implementation_lag.to_csv(out_dir / "implementation_lag_robustness.csv", index=False)
     sensitivity.to_csv(out_dir / "costs_sensitivity.csv", index=False)
     capacity.to_csv(out_dir / "capacity.csv", index=False)
     crashes.to_csv(out_dir / "crashes.csv", index=False)
@@ -862,6 +949,7 @@ __all__ = [
     "CONTEXT_FACTOR_ORDER",
     "VARIANT_ORDER",
     "build_context_zoo",
+    "build_implementation_lag_robustness",
     "build_study_signals",
     "build_test_table",
     "build_variant_coefficients",

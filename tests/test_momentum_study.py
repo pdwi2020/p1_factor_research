@@ -8,6 +8,7 @@ import pandas as pd
 from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.momentum_study import (
     VARIANT_ORDER,
+    _variant_weights,
     build_cost_sensitivity,
     eligibility_changes_by_year,
     load_study_config,
@@ -43,6 +44,34 @@ def test_cost_sensitivity_contains_full_three_way_grid() -> None:
     assert set(table["spread_multiplier"]) == {0.25, 0.5, 1.0}
     assert set(table["impact_coefficient"]) == {0.5, 1.0, 2.0}
     assert set(table["borrow_multiplier"]) == {0.5, 1.0, 2.0}
+
+
+def test_implementation_delay_shifts_final_scaled_weights() -> None:
+    dates = pd.bdate_range("2024-01-02", periods=8)
+    base = pd.DataFrame(
+        {"A": [1.0] * len(dates), "B": [-1.0] * len(dates)},
+        index=dates,
+    )
+    returns = pd.DataFrame(
+        {"A": np.linspace(-0.02, 0.03, len(dates)), "B": np.linspace(0.01, -0.02, len(dates))},
+        index=dates,
+    )
+    portfolio_config = {
+        "target_volatility": 0.12,
+        "volatility_window": 2,
+        "volatility_cap": 2.0,
+    }
+
+    primary = _variant_weights(base, returns, scaled=True, portfolio_config=portfolio_config)
+    delayed = _variant_weights(
+        base,
+        returns,
+        scaled=True,
+        portfolio_config=portfolio_config,
+        implementation_lag_days=1,
+    )
+
+    pd.testing.assert_frame_equal(delayed, primary.shift(1).fillna(0.0))
 
 
 def test_eligibility_changes_are_reported_by_year() -> None:

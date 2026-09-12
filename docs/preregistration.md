@@ -69,12 +69,12 @@ residuals from months `t-11` through `t-1`, divided by their sample standard
 deviation over the same window. A zero residual standard deviation produces a
 missing signal.
 
-Signals observed at the close of date `t` cannot determine holdings until
-the close of the next observed trading date. Returns on date `t+1` therefore
-use weights formed no later than date `t`. Monthly rebalances use the last
-trading date of each month. Weekly rebalances use Friday, or the last trading
-date of that week when Friday is not a trading date. The weekly residual
-variant uses the most recently completed monthly residual signal.
+Signals computed through the close of date `t` determine target holdings traded
+at that close. The return recorded on date `t+1` is the close-to-close return
+from `t` through `t+1`, so it uses weights formed at `t`. Monthly rebalances use
+the last trading date of each month. Weekly rebalances use Friday, or the last
+trading date of that week when Friday is not a trading date. The weekly
+residual variant uses the most recently completed monthly residual signal.
 
 ## Portfolio construction
 
@@ -201,6 +201,7 @@ One research run writes the following derived artifacts under
 - `variants_test.csv`;
 - `variants_selection.csv`;
 - `spread_half_robustness.csv`;
+- `implementation_lag_robustness.csv`;
 - `costs_sensitivity.csv`;
 - `capacity.csv`;
 - `crashes.csv`;
@@ -315,3 +316,18 @@ remains unchanged at a multiplier of 1.0.
 | Net Sharpe | -0.021 | 0.162 |
 | Newey-West t-statistic | -0.072 | 0.550 |
 | Annualized spread cost | 0.047 | 0.024 |
+
+### 2026-09-12: execution timing wording and robustness
+
+The first run described close-`t` target weights as though they were set at the
+close of `t+1`. The implementation actually applies those weights to the
+close-`t` through close-`t+1` return, which is recorded on `t+1`; the timing
+description now states that convention directly. A separate robustness row
+recalculates the selected variant after delaying its final weights by one
+additional trading day.
+
+| Selected-variant statistic | Close-`t` execution | Extra-day delay |
+| --- | ---: | ---: |
+| Net Sharpe | -0.021 | -0.013 |
+| Newey-West t-statistic | -0.072 | -0.043 |
+| Maximum drawdown | -0.245 | -0.268 |
