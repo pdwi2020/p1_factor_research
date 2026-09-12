@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from p1.momentum_signals import (
     align_monthly_signal,
     build_decile_portfolio,
+    capped_proportional_weights,
     lagged_volatility_scale,
     monthly_residual_momentum_signal,
     raw_momentum_signal,
@@ -85,6 +87,19 @@ def test_decile_weights_are_eligible_unit_legs_and_lagged() -> None:
     assert effective["T19"] == 0.0
     assert effective["T18"] == 1.0
     assert effective["T00"] == -1.0
+
+
+def test_capped_proportional_weights_limit_concentration() -> None:
+    values = pd.Series([1_000_000.0] + [1.0] * 24)
+
+    weights = capped_proportional_weights(
+        values,
+        total_weight=1.0,
+        maximum_fraction=0.05,
+    )
+
+    assert weights.sum() == pytest.approx(1.0)
+    assert weights.max() <= 0.05 + 1e-12
 
 
 def test_weekly_rebalance_uses_last_observed_day() -> None:

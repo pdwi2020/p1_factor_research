@@ -110,7 +110,6 @@ def load_study_inputs(
     pd.DataFrame,
     pd.DataFrame,
     pd.DataFrame,
-    pd.DataFrame | None,
 ]:
     """Load prices and derive all trailing-only market inputs."""
     price_path = panel_dir / "panel_adj_close.parquet"
@@ -170,8 +169,6 @@ def load_study_inputs(
 
     monthly_factors = _load_french_frame(french_dir / "factors_monthly.csv")
     daily_momentum = _load_french_frame(french_dir / "momentum_daily.csv")
-    universe_path = panel_dir / "universe.csv"
-    universe = pd.read_csv(universe_path) if universe_path.exists() else None
     return (
         prices,
         raw_close,
@@ -182,7 +179,6 @@ def load_study_inputs(
         adv,
         monthly_factors,
         daily_momentum,
-        universe,
     )
 
 
@@ -614,19 +610,15 @@ def build_value_weighted_robustness(
     half_spread: pd.DataFrame,
     daily_volatility: pd.DataFrame,
     adv: pd.DataFrame,
-    universe: pd.DataFrame | None,
     config: dict[str, object],
 ) -> dict[str, object]:
-    if universe is None or "shares" not in universe.columns:
-        return {"status": "unavailable", "reason": "universe shares are unavailable"}
-    shares = pd.to_numeric(universe.drop_duplicates("ticker").set_index("ticker")["shares"], errors="coerce")
-    size = prices.mul(shares.reindex(prices.columns), axis=1)
     spec = VARIANT_SPECS[selected]
     weights = build_decile_portfolio(
         signals[spec.signal],
         eligibility,
         frequency=spec.frequency,
-        value_weights=size,
+        value_weights=adv,
+        maximum_name_weight=0.05,
     )
     stock_returns = prices.pct_change(fill_method=None)
     if spec.scaled:
@@ -770,7 +762,6 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
         adv,
         monthly_factors,
         daily_momentum,
-        universe,
     ) = load_study_inputs(panel_dir, french_dir, config)
     signals = build_study_signals(prices, monthly_factors, config)
     coefficients = build_variant_coefficients(
@@ -798,7 +789,6 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
         half_spread,
         daily_volatility,
         adv,
-        universe,
         config,
     )
 

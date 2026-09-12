@@ -7,13 +7,16 @@ import numpy as np
 import pandas as pd
 
 from p1.french_data import load_french_factor
+from p1.momentum_signals import capped_proportional_weights
 from p1.panel import compute_liquidity_eligibility, load_panel
 
 
 def build_umd_weights(
     prices: pd.DataFrame,
-    shares: pd.Series,
+    size_proxy: pd.DataFrame,
     eligibility: pd.DataFrame,
+    *,
+    maximum_name_weight: float = 0.05,
 ) -> pd.DataFrame:
     """Build monthly 2x3 UMD weights from lagged momentum and a size proxy."""
     monthly_prices = prices.sort_index().resample(pd.offsets.MonthEnd()).last()
@@ -25,8 +28,12 @@ def build_umd_weights(
         .fillna(False)
         .astype(bool)
     )
-    aligned_shares = pd.to_numeric(shares.reindex(monthly_prices.columns), errors="coerce")
-    size = monthly_prices.mul(aligned_shares, axis="columns")
+    size = (
+        size_proxy.sort_index()
+        .resample(pd.offsets.MonthEnd())
+        .last()
+        .reindex(index=monthly_prices.index, columns=monthly_prices.columns)
+    )
     momentum = monthly_prices.shift(1).div(monthly_prices.shift(12)).sub(1.0)
     weights = pd.DataFrame(np.nan, index=monthly_prices.index, columns=monthly_prices.columns)
 
@@ -56,7 +63,12 @@ def build_umd_weights(
         row = pd.Series(0.0, index=monthly_prices.columns)
         for mask, side_weight in legs:
             leg_size = current_size.loc[mask]
-            row.loc[leg_size.index] = side_weight * leg_size / leg_size.sum()
+            allocation = capped_proportional_weights(
+                leg_size,
+                total_weight=abs(side_weight),
+                maximum_fraction=maximum_name_weight,
+            )
+            row.loc[leg_size.index] = np.sign(side_weight) * allocation
         weights.loc[date] = row
 
     weights.index.name = "formation_date"
@@ -185,15 +197,15 @@ def run_survivorship_bound(
     """Build the current-universe UMD replica and persist comparison outputs."""
     panel_path = Path(panel_dir)
     long_panel, prices = load_panel(panel_path)
-    universe = pd.read_csv(panel_path / "universe.csv")
-    if "shares" not in universe.columns:
-        raise ValueError("universe.csv must contain shares")
-    shares = universe.drop_duplicates("ticker").set_index("ticker")["shares"]
-
     eligibility_long = compute_liquidity_eligibility(long_panel)
     eligibility = eligibility_long.pivot(index="date", columns="ticker", values="eligible")
     eligibility = eligibility.reindex(index=prices.index, columns=prices.columns).fillna(False)
-    weights = build_umd_weights(prices, shares, eligibility)
+    size_proxy = eligibility_long.pivot(
+        index="date",
+        columns="ticker",
+        values="average_dollar_volume_20d",
+    ).reindex(index=prices.index, columns=prices.columns)
+    weights = build_umd_weights(prices, size_proxy, eligibility)
     replica_daily = daily_umd_returns(prices, weights)
 
     source_path = Path(french_dir)

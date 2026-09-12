@@ -129,12 +129,44 @@ def rebalance_dates(index: pd.DatetimeIndex, frequency: Literal["monthly", "week
     return pd.DatetimeIndex(selected.to_numpy(), name=index.name)
 
 
+def capped_proportional_weights(
+    values: pd.Series,
+    *,
+    total_weight: float,
+    maximum_fraction: float,
+) -> pd.Series:
+    """Allocate positive values proportionally with a per-name cap."""
+    clean = pd.to_numeric(values, errors="coerce")
+    if clean.empty or clean.isna().any() or clean.le(0.0).any():
+        raise ValueError("weighting values must be non-empty, finite, and positive")
+    if total_weight <= 0.0 or not 0.0 < maximum_fraction <= 1.0:
+        raise ValueError("total weight and maximum fraction must be positive")
+
+    feasible_fraction = max(maximum_fraction, 1.0 / len(clean))
+    cap = total_weight * feasible_fraction
+    output = pd.Series(0.0, index=clean.index, dtype=float)
+    remaining = clean.copy()
+    remaining_weight = float(total_weight)
+    while not remaining.empty:
+        proposed = remaining_weight * remaining / remaining.sum()
+        capped = proposed.gt(cap)
+        if not capped.any():
+            output.loc[remaining.index] = proposed
+            break
+        capped_names = proposed.index[capped]
+        output.loc[capped_names] = cap
+        remaining_weight -= cap * len(capped_names)
+        remaining = remaining.drop(index=capped_names)
+    return output
+
+
 def build_decile_portfolio(
     signal: pd.DataFrame,
     eligibility: pd.DataFrame,
     *,
     frequency: Literal["monthly", "weekly"],
     value_weights: pd.DataFrame | None = None,
+    maximum_name_weight: float | None = None,
 ) -> pd.DataFrame:
     """Form unit long and unit short decile legs, effective one day later."""
     dates = pd.DatetimeIndex(signal.index)
@@ -168,8 +200,20 @@ def build_decile_portfolio(
             else:
                 short_sizes = sizes.loc[date, short_names]
                 long_sizes = sizes.loc[date, long_names]
-                row.loc[short_names] = -short_sizes / short_sizes.sum()
-                row.loc[long_names] = long_sizes / long_sizes.sum()
+                if maximum_name_weight is None:
+                    row.loc[short_names] = -short_sizes / short_sizes.sum()
+                    row.loc[long_names] = long_sizes / long_sizes.sum()
+                else:
+                    row.loc[short_names] = -capped_proportional_weights(
+                        short_sizes,
+                        total_weight=1.0,
+                        maximum_fraction=maximum_name_weight,
+                    )
+                    row.loc[long_names] = capped_proportional_weights(
+                        long_sizes,
+                        total_weight=1.0,
+                        maximum_fraction=maximum_name_weight,
+                    )
         targets.loc[date] = row
 
     return targets.ffill().shift(1).fillna(0.0)
@@ -200,6 +244,7 @@ __all__ = [
     "TRADING_DAYS_PER_YEAR",
     "align_monthly_signal",
     "build_decile_portfolio",
+    "capped_proportional_weights",
     "lagged_volatility_scale",
     "monthly_residual_momentum_signal",
     "portfolio_returns",

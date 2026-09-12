@@ -263,3 +263,20 @@ eligible only under the traded-price rule and 6,898 become ineligible.
 | Raw unscaled monthly net Sharpe | 0.011 | -0.028 |
 | Value-weighted check net Sharpe | 0.375 | 0.329 |
 | Daily survivorship-bound annualized gap | 0.00% | 0.19% |
+
+### 2026-09-12: point-in-time size proxy
+
+The first run multiplied historical adjusted prices by current fund holding
+quantities. That made heavily diluted and reverse-split names dominate some
+historical portfolio legs. The corrected robustness portfolios use trailing
+20-day average dollar volume as the point-in-time size proxy and limit each
+name to 5% of its leg. From 2009 onward, the largest absolute weight in any of
+the four UMD sort legs is 2.5% of the combined portfolio.
+
+| Statistic | Traded prices used | Size proxy corrected |
+| --- | ---: | ---: |
+| Selected net Sharpe | -0.021 | -0.021 |
+| Selected Newey-West t-statistic | -0.07 | -0.07 |
+| Raw unscaled monthly net Sharpe | -0.028 | -0.028 |
+| Value-weighted check net Sharpe | 0.329 | 0.332 |
+| Daily survivorship-bound annualized gap | 0.19% | 0.23% |

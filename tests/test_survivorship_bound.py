@@ -13,7 +13,7 @@ from p1.survivorship_bound import (
 )
 
 
-def _monthly_sort_inputs() -> tuple[pd.DataFrame, pd.Series, pd.DataFrame]:
+def _monthly_sort_inputs() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     dates = pd.date_range("2020-01-31", periods=13, freq="ME")
     tickers = ["SL", "SN", "SW", "BL", "BN", "BW"]
     slopes = pd.Series({"SL": -0.03, "SN": 0.0, "SW": 0.03, "BL": -0.03, "BN": 0.0, "BW": 0.03})
@@ -21,15 +21,25 @@ def _monthly_sort_inputs() -> tuple[pd.DataFrame, pd.Series, pd.DataFrame]:
         {ticker: 20.0 * np.exp(slopes[ticker] * np.arange(len(dates))) for ticker in tickers},
         index=dates,
     )
-    shares = pd.Series({"SL": 1.0, "SN": 1.0, "SW": 1.0, "BL": 100.0, "BN": 100.0, "BW": 100.0})
+    size_proxy = pd.DataFrame(
+        {
+            "SL": 1.0,
+            "SN": 1.0,
+            "SW": 1.0,
+            "BL": 100.0,
+            "BN": 100.0,
+            "BW": 100.0,
+        },
+        index=dates,
+    )
     eligibility = pd.DataFrame(True, index=dates, columns=tickers)
-    return prices, shares, eligibility
+    return prices, size_proxy, eligibility
 
 
 def test_build_umd_weights_forms_expected_four_legs() -> None:
-    prices, shares, eligibility = _monthly_sort_inputs()
+    prices, size_proxy, eligibility = _monthly_sort_inputs()
 
-    weights = build_umd_weights(prices, shares, eligibility)
+    weights = build_umd_weights(prices, size_proxy, eligibility)
     final = weights.iloc[-1]
 
     assert final[["SW", "BW"]].tolist() == pytest.approx([0.5, 0.5])
@@ -105,7 +115,10 @@ def test_run_survivorship_bound_writes_table_and_figure(tmp_path) -> None:
     prices.index.name = "date"
     long_panel = prices.stack().rename("adj_close").rename_axis(index=["date", "ticker"]).reset_index()
     long_panel["raw_close"] = long_panel["adj_close"]
-    long_panel["volume"] = 1_000_000.0
+    long_panel["volume"] = long_panel["ticker"].map(
+        {"SL": 1_000_000.0, "SN": 1_000_000.0, "SW": 1_000_000.0,
+         "BL": 100_000_000.0, "BN": 100_000_000.0, "BW": 100_000_000.0}
+    )
     long_panel.to_parquet(panel_dir / "panel_long.parquet", index=False)
     prices.to_parquet(panel_dir / "panel_adj_close.parquet")
     pd.DataFrame(
