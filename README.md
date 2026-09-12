@@ -28,6 +28,10 @@ The preregistration fixed these hypotheses but not the operational tests below. 
 
 H3 is partly supported. Scaling lowered the drawdown in every registered crash window and raised net Sharpe for the raw signal, but it lowered net Sharpe for the residual signal. The registered crash windows cover only the raw monthly pair.
 
+![Registered crash windows](results/published/figures/research_crashes.png)
+
+Residual momentum has no positions in the Mar-May 2009 window. Its signal needs at least 24 months of regression history and then 11 months of residuals from a panel that starts in January 2007, so it first trades in February 2010.
+
 ## Headline test-window results
 
 The selected variant is `raw_scaled_monthly`. Selection used mean net Sharpe across five chronological folds at `$10M` in assets under management (AUM); all eight variants remain in the test and multiple-testing correction. Sharpe ratios are annualized. Each row has 2,334 live test observations.
@@ -44,6 +48,8 @@ The selected variant is `raw_scaled_monthly`. Selection used mean net Sharpe acr
 | `residual_scaled_weekly` | No | 0.331 | -0.543 | -1.752 | -0.589 | 0.042 | 0.047 | 0.001 | No | No |
 
 Source: [`results/published/variants_test.csv`](results/published/variants_test.csv). Neither BH nor BY produces a survivor at the registered 10% discovery rate.
+
+![Test-window net Sharpe with 95% intervals](results/published/figures/research_sharpe_ci.png)
 
 ![Cumulative net returns for all variants](results/published/figures/research_cumulative_net.png)
 
