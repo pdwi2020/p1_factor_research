@@ -11,6 +11,16 @@
     "2017-01-01",
     "2026-04-17"
   ],
+  "first_live_dates": {
+    "raw_unscaled_monthly": "2008-02-01",
+    "raw_unscaled_weekly": "2008-01-07",
+    "raw_scaled_monthly": "2008-08-01",
+    "raw_scaled_weekly": "2008-07-08",
+    "residual_unscaled_monthly": "2010-02-01",
+    "residual_unscaled_weekly": "2010-02-01",
+    "residual_scaled_monthly": "2010-08-02",
+    "residual_scaled_weekly": "2010-08-02"
+  },
   "dollar_volume_weighted_robustness": {
     "status": "computed",
     "variant": "raw_scaled_monthly",
