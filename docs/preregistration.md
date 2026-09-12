@@ -208,3 +208,24 @@ One research run writes the following derived artifacts under
 
 Figures must read the saved artifacts and must not contain hard-coded result
 annotations.
+
+## Amendments after the first run
+
+These dated amendments correct implementation or input defects without changing
+the registered trials, sample windows, metrics, or primary cost parameters. The
+original outputs remain available in repository history.
+
+### 2026-09-12: incomplete final panel date
+
+The first run included April 17, 2026 even though the panel contained only 2,416
+of 2,554 names on that date and several observations used inconsistent split
+bases. The corrected local panel ends on April 16, the last date with complete
+coverage. The panel builder now excludes trailing dates below 99% name coverage.
+
+| Statistic | First run | Final date removed |
+| --- | ---: | ---: |
+| Selected net Sharpe | 0.060 | 0.037 |
+| Selected Newey-West t-statistic | 0.20 | 0.13 |
+| Raw unscaled monthly net Sharpe | 0.046 | 0.020 |
+| Value-weighted check net Sharpe | 0.473 | 0.386 |
+| Daily survivorship-bound annualized gap | 0.62% | 0.30% |

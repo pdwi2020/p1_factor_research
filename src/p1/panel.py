@@ -44,6 +44,33 @@ def _empty_adj_close_panel() -> pd.DataFrame:
     return pd.DataFrame(index=pd.DatetimeIndex([], name="date"))
 
 
+def trim_incomplete_final_dates(
+    long_panel: pd.DataFrame,
+    expected_names: int,
+    *,
+    minimum_coverage: float = 0.99,
+) -> tuple[pd.DataFrame, list[str]]:
+    """Remove trailing dates that do not meet the required name coverage."""
+    if expected_names < 0:
+        raise ValueError("expected_names must be non-negative")
+    if not 0.0 < minimum_coverage <= 1.0:
+        raise ValueError("minimum_coverage must be in (0, 1]")
+    if long_panel.empty or expected_names == 0:
+        return long_panel.copy(), []
+
+    frame = long_panel.copy()
+    frame["date"] = pd.to_datetime(frame["date"])
+    dropped: list[str] = []
+    while not frame.empty:
+        final_date = frame["date"].max()
+        names = frame.loc[frame["date"].eq(final_date), "ticker"].nunique()
+        if names / expected_names >= minimum_coverage:
+            break
+        dropped.append(final_date.date().isoformat())
+        frame = frame.loc[frame["date"].ne(final_date)].copy()
+    return frame.reset_index(drop=True), dropped
+
+
 def build_price_panel(
     tickers: list[str],
     start: str,
@@ -84,6 +111,15 @@ def build_price_panel(
         successful_tickers.append(ticker)
 
     long_panel = pd.concat(long_frames, ignore_index=True) if long_frames else _empty_long_panel()
+    long_panel, dropped_final_dates = trim_incomplete_final_dates(
+        long_panel,
+        len(successful_tickers),
+    )
+    if dropped_final_dates:
+        LOGGER.warning(
+            "Excluded trailing panel dates below 99%% name coverage: %s",
+            ", ".join(dropped_final_dates),
+        )
     adj_close_wide = _empty_adj_close_panel()
     if not long_panel.empty:
         adj_close_wide = long_panel.pivot(index="date", columns="ticker", values="adj_close")
@@ -100,6 +136,7 @@ def build_price_panel(
             "failed": len(failed_tickers),
         },
         "failed_tickers": failed_tickers,
+        "dropped_final_dates": dropped_final_dates,
     }
 
 
@@ -244,5 +281,6 @@ __all__ = [
     "load_panel",
     "panel_coverage_by_year",
     "panel_first_dates",
+    "trim_incomplete_final_dates",
     "write_panel_diagnostics",
 ]

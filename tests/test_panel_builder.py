@@ -11,6 +11,7 @@ from p1.panel import (
     load_panel,
     panel_coverage_by_year,
     panel_first_dates,
+    trim_incomplete_final_dates,
     write_panel_diagnostics,
 )
 
@@ -65,6 +66,37 @@ def test_build_panel_handles_empty_tickers(tmp_path) -> None:
     assert result["failed_tickers"] == ["MISS"]
     assert set(long_panel["ticker"]) == {"AAPL"}
     assert wide_panel.columns.tolist() == ["AAPL"]
+
+
+def test_build_panel_drops_incomplete_trailing_date(tmp_path) -> None:
+    histories = {
+        "AAPL": _history_frame("AAPL"),
+        "MSFT": _history_frame("MSFT").iloc[:-1],
+    }
+
+    result = build_price_panel(
+        ["AAPL", "MSFT"],
+        "2024-01-01",
+        "2024-01-05",
+        FakeResilientYFinance(histories),
+        tmp_path,
+    )
+    long_panel = pd.read_parquet(tmp_path / "panel_long.parquet")
+
+    assert result["dropped_final_dates"] == ["2024-01-05"]
+    assert long_panel["date"].max() == pd.Timestamp("2024-01-04")
+    assert long_panel.groupby("date")["ticker"].nunique().iloc[-1] == 2
+
+
+def test_trim_incomplete_final_dates_validates_threshold() -> None:
+    with pd.option_context("mode.chained_assignment", None):
+        panel = _history_frame("AAPL").reset_index()
+        panel.insert(1, "ticker", "AAPL")
+
+    trimmed, dropped = trim_incomplete_final_dates(panel, expected_names=1)
+
+    assert_frame_equal(trimmed, panel)
+    assert dropped == []
 
 
 def test_load_panel_roundtrip(tmp_path) -> None:
