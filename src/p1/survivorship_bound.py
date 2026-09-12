@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from p1.artifacts import write_csv
 from p1.french_data import load_french_factor
 from p1.momentum_signals import capped_proportional_weights
 from p1.panel import compute_liquidity_eligibility, load_panel
@@ -215,7 +216,7 @@ def run_survivorship_bound(
 
     destination = Path(out_dir)
     destination.mkdir(parents=True, exist_ok=True)
-    comparison.to_csv(destination / "survivorship_bound.csv", index=False)
+    write_csv(comparison, destination / "survivorship_bound.csv", index=False)
     plot_cumulative_comparison(
         replica_daily,
         french_daily,

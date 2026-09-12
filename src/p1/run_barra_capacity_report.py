@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
@@ -11,6 +10,7 @@ import pandas as pd
 if __package__ in {None, ""}:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from p1.artifacts import write_csv, write_json
 from p1.capacity import estimate_capacity, plot_capacity_curve
 from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.metrics import first_nonpositive_horizon, ic_decay, newey_west_mean_tstat, sharpe_ratio
@@ -255,11 +255,11 @@ def run_report(
         "tickers": int(len(prices.columns)),
     }
     out_dir.mkdir(parents=True, exist_ok=True)
-    factor_returns.to_csv(out_dir / "factor_returns.csv", index_label="date")
-    risk_decomposition.to_csv(out_dir / "risk_decomposition.csv", index_label="date")
-    capacity_curve.to_csv(out_dir / "capacity_curve.csv", index=False)
-    decay.to_csv(out_dir / "ic_decay.csv", index_label="horizon")
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
+    write_csv(factor_returns, out_dir / "factor_returns.csv", index=True, index_label="date")
+    write_csv(risk_decomposition, out_dir / "risk_decomposition.csv", index=True, index_label="date")
+    write_csv(capacity_curve, out_dir / "capacity_curve.csv", index=False)
+    write_csv(decay, out_dir / "ic_decay.csv", index=True, index_label="horizon")
+    write_json(summary, out_dir / "summary.json")
     risk_pct = summary["risk_attribution_pct"]
     print("BARRA / CAPACITY REPORT")
     print("universe: russell3000")

@@ -214,6 +214,10 @@ One research run writes the following derived artifacts under
 Figures must read the saved artifacts and must not contain hard-coded result
 annotations.
 
+The separate 2024--2026 baseline report writes to
+`results/published/baseline_2024_2026/`; it cannot overwrite this study's
+`summary.json`.
+
 ## Amendments after the first run
 
 These dated amendments correct implementation or input defects without changing
@@ -331,3 +335,19 @@ additional trading day.
 | Net Sharpe | -0.021 | -0.013 |
 | Newey-West t-statistic | -0.072 | -0.043 |
 | Maximum drawdown | -0.245 | -0.268 |
+
+### 2026-09-12: artifact isolation and numeric precision
+
+The first run placed four 2024--2026 baseline tables beside the extended
+study outputs, and the baseline command could overwrite the study summary.
+Those tables and all future baseline outputs now live under
+`baseline_2024_2026/`. Published CSV and JSON floats are serialized at ten
+significant digits to remove platform-level differences near machine
+precision. This output-only correction does not change the calculated values.
+
+| Statistic | Before isolation | After isolation |
+| --- | ---: | ---: |
+| Selected net Sharpe | -0.021 | -0.021 |
+| Selected Newey-West t-statistic | -0.072 | -0.072 |
+| Raw unscaled monthly net Sharpe | -0.028 | -0.028 |
+| Residual unscaled monthly net Sharpe | -0.197 | -0.197 |

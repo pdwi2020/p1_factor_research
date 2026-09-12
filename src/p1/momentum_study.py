@@ -19,6 +19,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+from p1.artifacts import write_csv, write_json
 from p1.cv import PurgedWalkForwardCV
 from p1.deflated_sharpe import deflated_sharpe_ratio, probabilistic_sharpe_ratio
 from p1.metrics import max_drawdown, newey_west_mean_tstat
@@ -735,20 +736,6 @@ def build_implementation_lag_robustness(
     return pd.DataFrame([row])
 
 
-def _json_value(value: object) -> object:
-    if isinstance(value, dict):
-        return {str(key): _json_value(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_json_value(item) for item in value]
-    if isinstance(value, (np.integer,)):
-        return int(value)
-    if isinstance(value, (np.floating, float)):
-        return float(value) if np.isfinite(value) else None
-    if isinstance(value, (np.bool_,)):
-        return bool(value)
-    return value
-
-
 def _cumulative_payload(evaluated_samples: dict[str, pd.DataFrame]) -> dict[str, object]:
     union = pd.DatetimeIndex([])
     curves: dict[str, pd.Series] = {}
@@ -892,15 +879,15 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
         config,
     )
 
-    selection.to_csv(out_dir / "variants_selection.csv", index=False)
-    test_table.to_csv(out_dir / "variants_test.csv", index=False)
-    half_spread_table.to_csv(out_dir / "spread_half_robustness.csv", index=False)
-    implementation_lag.to_csv(out_dir / "implementation_lag_robustness.csv", index=False)
-    sensitivity.to_csv(out_dir / "costs_sensitivity.csv", index=False)
-    capacity.to_csv(out_dir / "capacity.csv", index=False)
-    crashes.to_csv(out_dir / "crashes.csv", index=False)
-    zoo.to_csv(out_dir / "zoo.csv", index=False)
-    eligibility_changes.to_csv(out_dir / "eligibility_changes_by_year.csv", index=False)
+    write_csv(selection, out_dir / "variants_selection.csv", index=False)
+    write_csv(test_table, out_dir / "variants_test.csv", index=False)
+    write_csv(half_spread_table, out_dir / "spread_half_robustness.csv", index=False)
+    write_csv(implementation_lag, out_dir / "implementation_lag_robustness.csv", index=False)
+    write_csv(sensitivity, out_dir / "costs_sensitivity.csv", index=False)
+    write_csv(capacity, out_dir / "capacity.csv", index=False)
+    write_csv(crashes, out_dir / "crashes.csv", index=False)
+    write_csv(zoo, out_dir / "zoo.csv", index=False)
+    write_csv(eligibility_changes, out_dir / "eligibility_changes_by_year.csv", index=False)
     summary = {
         "selected_variant": selected,
         "trial_count": len(VARIANT_ORDER),
@@ -920,7 +907,7 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
             }
         ),
     }
-    (out_dir / "summary.json").write_text(json.dumps(_json_value(summary), indent=2) + "\n")
+    write_json(summary, out_dir / "summary.json")
     render_research_figures(out_dir)
     return summary
 

@@ -71,7 +71,7 @@ baseline:
 	$(PYTHON) -m p1.run_barra_capacity_report \
 		--panel-dir "$(PANEL_DIR)" \
 		--universe-csv "$(PANEL_DIR)/universe.csv" \
-		--out-dir "$(PUBLISHED_DIR)" \
+		--out-dir "$(PUBLISHED_DIR)/baseline_2024_2026" \
 		--start $(PANEL_START) \
 		--end $(PANEL_END)
 
