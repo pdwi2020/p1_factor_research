@@ -41,13 +41,13 @@ def monthly_residual_momentum_signal(
     regression_months: int = 36,
     minimum_months: int = 24,
     residual_lookback_months: int = 11,
-    residual_skip_months: int = 2,
+    residual_skip_months: int = 1,
 ) -> pd.DataFrame:
     """Estimate a lagged French-three-factor residual-momentum signal.
 
-    Each monthly residual is estimated with coefficients fitted only through the
-    preceding month. The signal at month t uses residuals t-12 through t-2 when
-    the default 11-month lookback and two-month shift are used.
+    Each monthly residual is a one-step out-of-sample estimate whose coefficients
+    use only preceding months. The default signal at month t uses residuals t-11
+    through t-1.
     """
     required = {"mkt_rf", "smb", "hml", "rf"}
     missing = required.difference(french_factors.columns)
@@ -105,8 +105,24 @@ def monthly_residual_momentum_signal(
         residuals[row, estimable] = response[row, estimable] - predictions
 
     residual_frame = pd.DataFrame(residuals, index=monthly_prices.index, columns=monthly_prices.columns)
-    lagged = residual_frame.shift(residual_skip_months)
-    rolling = lagged.rolling(residual_lookback_months, min_periods=residual_lookback_months)
+    return aggregate_residual_momentum(
+        residual_frame,
+        lookback_months=residual_lookback_months,
+        skip_months=residual_skip_months,
+    )
+
+
+def aggregate_residual_momentum(
+    residuals: pd.DataFrame,
+    *,
+    lookback_months: int = 11,
+    skip_months: int = 1,
+) -> pd.DataFrame:
+    """Aggregate monthly residuals with an explicit formation-month lag."""
+    if lookback_months < 2 or skip_months < 1:
+        raise ValueError("residual lookback must be at least two and skip at least one")
+    lagged = residuals.shift(skip_months)
+    rolling = lagged.rolling(lookback_months, min_periods=lookback_months)
     return rolling.sum().divide(rolling.std(ddof=1)).replace([np.inf, -np.inf], np.nan)
 
 
@@ -242,6 +258,7 @@ def lagged_volatility_scale(
 
 __all__ = [
     "TRADING_DAYS_PER_YEAR",
+    "aggregate_residual_momentum",
     "align_monthly_signal",
     "build_decile_portfolio",
     "capped_proportional_weights",

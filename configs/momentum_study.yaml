@@ -11,7 +11,7 @@ signal:
   residual_regression_months: 36
   residual_minimum_months: 24
   residual_lookback_months: 11
-  residual_skip_months: 2
+  residual_skip_months: 1
 
 portfolio:
   minimum_price: 5.0

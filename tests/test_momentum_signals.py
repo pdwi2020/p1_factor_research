@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from p1.momentum_signals import (
+    aggregate_residual_momentum,
     align_monthly_signal,
     build_decile_portfolio,
     capped_proportional_weights,
@@ -58,6 +59,35 @@ def test_residual_momentum_does_not_change_past_signals() -> None:
     pd.testing.assert_frame_equal(original.iloc[:-3], changed.iloc[:-3])
     assert original.iloc[:35].isna().all().all()
     assert original.iloc[-1].notna().all()
+
+
+def test_raw_and_residual_single_month_effect_share_formation_dates() -> None:
+    dates = pd.date_range("2016-01-31", "2020-12-31", freq="ME")
+    baseline_returns = pd.Series(0.001 + 0.0001 * np.sin(np.arange(len(dates))), index=dates)
+    changed_returns = baseline_returns.copy()
+    changed_returns.loc["2018-06-30"] += 0.10
+    baseline_prices = pd.DataFrame({"A": 100.0 * (1.0 + baseline_returns).cumprod()})
+    changed_prices = pd.DataFrame({"A": 100.0 * (1.0 + changed_returns).cumprod()})
+    raw_baseline = raw_momentum_signal(baseline_prices, lookback_days=12, skip_days=1)
+    raw_changed = raw_momentum_signal(changed_prices, lookback_days=12, skip_days=1)
+
+    baseline_residuals = pd.DataFrame(
+        {"A": 0.001 + 0.0001 * np.cos(np.arange(len(dates)))},
+        index=dates,
+    )
+    changed_residuals = baseline_residuals.copy()
+    changed_residuals.loc["2018-06-30", "A"] += 0.10
+    residual_baseline = aggregate_residual_momentum(baseline_residuals)
+    residual_changed = aggregate_residual_momentum(changed_residuals)
+
+    tolerance = 1e-8
+    raw_dates = raw_changed.index[(raw_changed["A"] - raw_baseline["A"]).abs().gt(tolerance)]
+    residual_dates = residual_changed.index[
+        (residual_changed["A"] - residual_baseline["A"]).abs().gt(tolerance)
+    ]
+    expected = pd.date_range("2018-07-31", "2019-05-31", freq="ME")
+    assert raw_dates.tolist() == expected.tolist()
+    assert residual_dates.tolist() == expected.tolist()
 
 
 def test_monthly_signal_alignment_starts_on_observed_date() -> None:

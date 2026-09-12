@@ -61,10 +61,13 @@ Residual momentum follows a rolling monthly regression for each stock. The
 dependent variable is the stock's monthly return less the monthly risk-free
 rate. The explanatory variables are the French monthly market excess return,
 SMB, and HML factors. Each regression uses at most the trailing 36 months and
-requires at least 24 valid months. The signal is the sum of residuals from
-months `t-12` through `t-2`, divided by their sample standard deviation over
-the same window. A zero residual standard deviation produces a missing
-signal.
+requires at least 24 valid months. Each residual is a one-step out-of-sample
+estimate: its coefficients use only observations before that residual month.
+This is a conservative deviation from Blitz-Huij-Martens, which uses in-sample
+residuals from the rolling 36-month regression. The signal is the sum of
+residuals from months `t-11` through `t-1`, divided by their sample standard
+deviation over the same window. A zero residual standard deviation produces a
+missing signal.
 
 Signals observed at the close of date `t` cannot determine holdings until
 the close of the next observed trading date. Returns on date `t+1` therefore
@@ -280,3 +283,20 @@ the four UMD sort legs is 2.5% of the combined portfolio.
 | Raw unscaled monthly net Sharpe | -0.028 | -0.028 |
 | Value-weighted check net Sharpe | 0.329 | 0.332 |
 | Daily survivorship-bound annualized gap | 0.19% | 0.23% |
+
+### 2026-09-12: residual-signal timing
+
+The first run shifted the 11-month residual aggregation by two full months, so
+its formation window was one month older than the raw 12-1 signal. The corrected
+signal shifts by one month and uses residuals `t-11` through `t-1`. Each residual
+remains a one-step out-of-sample estimate using coefficients fitted only through
+the preceding month.
+
+| Statistic | Size proxy corrected | Residual timing corrected |
+| --- | ---: | ---: |
+| Selected net Sharpe | -0.021 | -0.021 |
+| Selected Newey-West t-statistic | -0.07 | -0.07 |
+| Raw unscaled monthly net Sharpe | -0.028 | -0.028 |
+| Residual unscaled monthly net Sharpe | -0.158 | -0.197 |
+| Value-weighted check net Sharpe | 0.332 | 0.332 |
+| Daily survivorship-bound annualized gap | 0.23% | 0.23% |
