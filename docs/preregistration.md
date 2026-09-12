@@ -119,10 +119,11 @@ Reported turnover is average daily one-way turnover,
 `0.5 * sum(abs(delta weight_i))`. Gross returns are before all three charges;
 net returns are after them.
 
-The cost sensitivity grid contains nine combinations: `Y` in
-`{0.5, 1.0, 2.0}` crossed with a borrow-rate multiplier in
+The cost sensitivity grid contains 27 combinations: a spread multiplier in
+`{0.25, 0.5, 1.0}`, `Y` in `{0.5, 1.0, 2.0}`, and a borrow-rate multiplier in
 `{0.5, 1.0, 2.0}`. It is evaluated for the selected variant at `$10,000,000`
-over the test window.
+over the test window. It is not used for selection, and the primary spread
+multiplier remains `1.0`.
 
 ## Selection rule
 
@@ -187,7 +188,7 @@ before inspecting the strategy variants.
 
 ## Context zoo
 
-The separate context zoo contains one-month reversal, low volatility/BAB,
+The separate context zoo contains one-month reversal, low volatility,
 52-week-high proximity, and idiosyncratic volatility. These are not included
 in `N = 8`. Their two-sided Newey-West p-values receive separate BH and BY
 adjustments at 10%.

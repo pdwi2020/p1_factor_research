@@ -55,7 +55,7 @@ VARIANT_ORDER = [
 ]
 CONTEXT_FACTOR_ORDER = [
     "one_month_reversal",
-    "low_vol_bab",
+    "low_volatility",
     "high_52_week",
     "idiosyncratic_volatility",
 ]
@@ -572,7 +572,7 @@ def price_only_context_signals(prices: pd.DataFrame, window: int = 126) -> dict[
     residual = returns - beta.shift(1).mul(market, axis=0)
     return {
         "one_month_reversal": -np.log(prices / prices.shift(21)),
-        "low_vol_bab": -returns.rolling(window, min_periods=window).std(ddof=1),
+        "low_volatility": -returns.rolling(window, min_periods=window).std(ddof=1),
         "high_52_week": prices.divide(prices.rolling(252, min_periods=252).max()),
         "idiosyncratic_volatility": -residual.rolling(window, min_periods=window).std(ddof=1),
     }
@@ -763,9 +763,19 @@ def render_research_figures(out_dir: Path) -> None:
 
     cumulative = summary["cumulative_net_returns"]
     dates = pd.to_datetime(cumulative["dates"])
+    selected = summary.get("selected_variant")
     fig, ax = plt.subplots(figsize=(12, 7))
     for name in VARIANT_ORDER:
-        ax.plot(dates, cumulative["variants"][name], linewidth=1.4, label=name)
+        is_selected = name == selected
+        label = f"{name} (selected)" if is_selected else name
+        ax.plot(
+            dates,
+            cumulative["variants"][name],
+            linewidth=3.0 if is_selected else 1.1,
+            alpha=1.0 if is_selected else 0.65,
+            label=label,
+            zorder=3 if is_selected else 2,
+        )
     ax.set_title("Test-window cumulative net returns")
     ax.set_ylabel("Growth of one unit")
     ax.grid(alpha=0.25)

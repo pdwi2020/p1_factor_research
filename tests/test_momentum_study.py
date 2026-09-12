@@ -141,11 +141,18 @@ def test_price_only_context_signals_do_not_revise_past() -> None:
 
     for name in original:
         pd.testing.assert_frame_equal(original[name].iloc[:-1], revised[name].iloc[:-1])
+    assert set(original) == {
+        "one_month_reversal",
+        "low_volatility",
+        "high_52_week",
+        "idiosyncratic_volatility",
+    }
 
 
 def test_figures_are_rendered_from_saved_artifacts(tmp_path) -> None:
     dates = pd.bdate_range("2020-01-02", periods=3)
     summary = {
+        "selected_variant": "raw_scaled_monthly",
         "cumulative_net_returns": {
             "dates": [date.date().isoformat() for date in dates],
             "variants": {name: [1.0, 1.01, 1.02] for name in VARIANT_ORDER},
