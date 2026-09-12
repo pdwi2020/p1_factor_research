@@ -7,6 +7,8 @@ from p1.panel import (
     build_price_panel,
     compute_liquidity_eligibility,
     daily_eligible_count,
+    detect_bad_prints,
+    exclude_bad_print_prices,
     first_date_distribution,
     load_panel,
     panel_coverage_by_year,
@@ -99,6 +101,51 @@ def test_trim_incomplete_final_dates_validates_threshold() -> None:
     assert dropped == []
 
 
+def test_bad_print_detection_and_exclusion() -> None:
+    dates = pd.date_range("2024-01-01", periods=12, freq="D")
+    cases = {
+        "SPLIT": ([10.0, 20.0, 20.0], [1_000.0, 500.0, 500.0]),
+        "SPIKE": ([10.0, 16.0, 10.0], [1_000.0, 1_000.0, 1_000.0]),
+        "INF": ([10.0, float("inf"), 10.0], [1_000.0, 1_000.0, 1_000.0]),
+        "REVIEW": ([10.0, 25.0, 25.0], [1_000.0, 1_000.0, 1_000.0]),
+    }
+    rows: list[dict[str, object]] = []
+    for offset, (ticker, (prices, volumes)) in enumerate(cases.items()):
+        for date, price, volume in zip(dates[offset * 3 : offset * 3 + 3], prices, volumes, strict=True):
+            rows.append(
+                {
+                    "date": date,
+                    "ticker": ticker,
+                    "open": price,
+                    "high": price,
+                    "low": price,
+                    "close": price,
+                    "adj_close": price,
+                    "volume": volume,
+                }
+            )
+    panel = pd.DataFrame(rows)
+
+    flags = detect_bad_prints(panel)
+    cleaned = exclude_bad_print_prices(panel, flags)
+
+    assert flags.groupby("ticker")["flag_type"].first().to_dict() == {
+        "INF": "non_finite_return",
+        "REVIEW": "large_positive_return_review",
+        "SPIKE": "spike_and_revert",
+        "SPLIT": "split_boundary",
+    }
+    excluded = flags.loc[flags["action"].eq("exclude"), ["date", "ticker"]]
+    for row in excluded.itertuples(index=False):
+        actual = cleaned.loc[
+            cleaned["date"].eq(row.date) & cleaned["ticker"].eq(row.ticker),
+            ["open", "high", "low", "close", "adj_close"],
+        ]
+        assert actual.isna().all().all()
+    review_date = flags.loc[flags["action"].eq("review"), "date"].iloc[0]
+    assert cleaned.loc[cleaned["date"].eq(review_date), "adj_close"].notna().all()
+
+
 def test_load_panel_roundtrip(tmp_path) -> None:
     tickers = ["AAPL", "MSFT"]
     client = FakeResilientYFinance({ticker: _history_frame(ticker) for ticker in tickers})
@@ -180,3 +227,5 @@ def test_write_panel_diagnostics_creates_expected_outputs(tmp_path) -> None:
     assert (tmp_path / "first_dates.csv").exists()
     assert (tmp_path / "first_date_distribution.csv").exists()
     assert (tmp_path / "eligible_count.csv").exists()
+    assert (tmp_path / "bad_prints.csv").exists()
+    assert report["bad_prints"]["rows"] == 0

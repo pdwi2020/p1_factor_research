@@ -4,6 +4,7 @@ import json
 import logging
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from p1.yf_resilient import ResilientYFinance
@@ -20,6 +21,17 @@ ELIGIBILITY_COLUMNS = [
     "average_dollar_volume_20d",
     "eligible",
 ]
+BAD_PRINT_COLUMNS = [
+    "date",
+    "ticker",
+    "flag_type",
+    "action",
+    "adjusted_return",
+    "price_factor",
+    "volume_ratio",
+    "next_return",
+]
+PANEL_PRICE_COLUMNS = ["open", "high", "low", "close", "adj_close"]
 
 
 def _empty_long_panel() -> pd.DataFrame:
@@ -71,6 +83,88 @@ def trim_incomplete_final_dates(
     return frame.reset_index(drop=True), dropped
 
 
+def detect_bad_prints(long_panel: pd.DataFrame) -> pd.DataFrame:
+    """Identify split-basis errors, spike reversals, and non-finite returns."""
+    required = {"date", "ticker", "adj_close", "volume"}
+    missing = required.difference(long_panel.columns)
+    if missing:
+        raise ValueError(f"panel missing bad-print inputs: {sorted(missing)}")
+    if long_panel.empty:
+        return pd.DataFrame(columns=BAD_PRINT_COLUMNS)
+
+    frame = long_panel.loc[:, ["date", "ticker", "adj_close", "volume"]].copy()
+    frame["date"] = pd.to_datetime(frame["date"])
+    frame["adj_close"] = pd.to_numeric(frame["adj_close"], errors="coerce")
+    frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce")
+    frame = frame.sort_values(["ticker", "date"], kind="stable").reset_index(drop=True)
+    grouped = frame.groupby("ticker", sort=False)
+    previous_price = grouped["adj_close"].shift(1)
+    previous_volume = grouped["volume"].shift(1)
+    price_factor = frame["adj_close"].divide(previous_price)
+    adjusted_return = price_factor.sub(1.0)
+    volume_ratio = frame["volume"].divide(previous_volume)
+    next_return = grouped["adj_close"].shift(-1).divide(frame["adj_close"]).sub(1.0)
+
+    split_boundary = (
+        (price_factor.lt(0.55) | price_factor.gt(1.9))
+        & (volume_ratio.mul(price_factor).sub(1.0).abs().lt(0.35))
+    )
+    spike_and_revert = adjusted_return.gt(0.50) & next_return.lt(-0.30)
+    non_finite = adjusted_return.notna() & ~np.isfinite(adjusted_return)
+    excluded = split_boundary | spike_and_revert | non_finite
+    large_return_review = adjusted_return.gt(1.0) & ~excluded
+
+    records: list[pd.DataFrame] = []
+    definitions = (
+        (split_boundary, "split_boundary", "exclude"),
+        (spike_and_revert, "spike_and_revert", "exclude"),
+        (non_finite, "non_finite_return", "exclude"),
+        (large_return_review, "large_positive_return_review", "review"),
+    )
+    metrics = frame.loc[:, ["date", "ticker"]].assign(
+        adjusted_return=adjusted_return,
+        price_factor=price_factor,
+        volume_ratio=volume_ratio,
+        next_return=next_return,
+    )
+    for mask, flag_type, action in definitions:
+        flagged = metrics.loc[mask].copy()
+        if flagged.empty:
+            continue
+        flagged.insert(2, "flag_type", flag_type)
+        flagged.insert(3, "action", action)
+        records.append(flagged)
+    if not records:
+        return pd.DataFrame(columns=BAD_PRINT_COLUMNS)
+    return (
+        pd.concat(records, ignore_index=True)
+        .loc[:, BAD_PRINT_COLUMNS]
+        .sort_values(["date", "ticker", "flag_type"], kind="stable")
+        .reset_index(drop=True)
+    )
+
+
+def exclude_bad_print_prices(
+    long_panel: pd.DataFrame,
+    bad_prints: pd.DataFrame,
+) -> pd.DataFrame:
+    """Set price fields to missing for observations marked for exclusion."""
+    if bad_prints.empty:
+        return long_panel.copy()
+    excluded = bad_prints.loc[bad_prints["action"].eq("exclude"), ["date", "ticker"]].drop_duplicates()
+    if excluded.empty:
+        return long_panel.copy()
+
+    frame = long_panel.copy()
+    frame["date"] = pd.to_datetime(frame["date"])
+    keys = pd.MultiIndex.from_frame(excluded.assign(date=pd.to_datetime(excluded["date"])))
+    row_keys = pd.MultiIndex.from_frame(frame.loc[:, ["date", "ticker"]])
+    mask = row_keys.isin(keys)
+    price_columns = [column for column in PANEL_PRICE_COLUMNS if column in frame.columns]
+    frame.loc[mask, price_columns] = np.nan
+    return frame
+
+
 def build_price_panel(
     tickers: list[str],
     start: str,
@@ -120,6 +214,8 @@ def build_price_panel(
             "Excluded trailing panel dates below 99%% name coverage: %s",
             ", ".join(dropped_final_dates),
         )
+    bad_prints = detect_bad_prints(long_panel)
+    long_panel = exclude_bad_print_prices(long_panel, bad_prints)
     adj_close_wide = _empty_adj_close_panel()
     if not long_panel.empty:
         adj_close_wide = long_panel.pivot(index="date", columns="ticker", values="adj_close")
@@ -128,6 +224,7 @@ def build_price_panel(
 
     long_panel.to_parquet(parquet_dir / "panel_long.parquet", index=False)
     adj_close_wide.to_parquet(parquet_dir / "panel_adj_close.parquet")
+    bad_prints.to_csv(parquet_dir / "bad_prints.csv", index=False)
 
     return {
         "stats": {
@@ -137,6 +234,7 @@ def build_price_panel(
         },
         "failed_tickers": failed_tickers,
         "dropped_final_dates": dropped_final_dates,
+        "bad_print_count": int(len(bad_prints)),
     }
 
 
@@ -246,6 +344,14 @@ def write_panel_diagnostics(
     first_distribution = first_date_distribution(first_dates)
     eligibility = compute_liquidity_eligibility(long_panel)
     eligible_count = daily_eligible_count(eligibility)
+    bad_print_path = destination / "bad_prints.csv"
+    bad_prints = (
+        pd.read_csv(bad_print_path)
+        if bad_print_path.exists()
+        else detect_bad_prints(long_panel)
+    )
+    if not bad_print_path.exists():
+        bad_prints.to_csv(bad_print_path, index=False)
 
     coverage.to_csv(destination / "coverage_by_year.csv", index=False)
     first_dates.to_csv(destination / "first_dates.csv", index=False)
@@ -265,6 +371,13 @@ def write_panel_diagnostics(
             "average_dollar_volume_window_days": 20,
             "minimum_average_dollar_volume": 5_000_000.0,
         },
+        "bad_prints": {
+            "rows": int(len(bad_prints)),
+            "counts_by_type": {
+                str(key): int(value)
+                for key, value in bad_prints["flag_type"].value_counts().sort_index().items()
+            },
+        },
     }
     (destination / "coverage_report.json").write_text(
         json.dumps(report, indent=2) + "\n",
@@ -277,6 +390,8 @@ __all__ = [
     "build_price_panel",
     "compute_liquidity_eligibility",
     "daily_eligible_count",
+    "detect_bad_prints",
+    "exclude_bad_print_prices",
     "first_date_distribution",
     "load_panel",
     "panel_coverage_by_year",

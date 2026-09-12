@@ -229,3 +229,20 @@ coverage. The panel builder now excludes trailing dates below 99% name coverage.
 | Raw unscaled monthly net Sharpe | 0.046 | 0.020 |
 | Value-weighted check net Sharpe | 0.473 | 0.386 |
 | Daily survivorship-bound annualized gap | 0.62% | 0.30% |
+
+### 2026-09-12: bad-print screening
+
+The panel now excludes price fields on rows identified as split-boundary
+mismatches, one-day spikes that reverse on the next observation, or non-finite
+returns. It retains but lists other returns above 100% for review. On the panel
+ending April 16, this identified 51 split-boundary rows, 122 spike-and-revert
+flags, one non-finite return, and 233 additional review rows. There are 172
+unique excluded rows because one observation meets two exclusion rules.
+
+| Statistic | Final date removed | Bad prints excluded |
+| --- | ---: | ---: |
+| Selected net Sharpe | 0.037 | 0.026 |
+| Selected Newey-West t-statistic | 0.13 | 0.09 |
+| Raw unscaled monthly net Sharpe | 0.020 | 0.011 |
+| Value-weighted check net Sharpe | 0.386 | 0.375 |
+| Daily survivorship-bound annualized gap | 0.30% | 0.00% |
