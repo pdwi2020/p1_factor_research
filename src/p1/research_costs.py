@@ -147,11 +147,12 @@ def apply_costs(
     coefficients: pd.DataFrame,
     *,
     aum: float,
+    spread_multiplier: float = 1.0,
     impact_coefficient: float = 1.0,
     borrow_multiplier: float = 1.0,
 ) -> pd.DataFrame:
     """Apply spread, impact, and borrow costs at one AUM level."""
-    if aum <= 0.0 or impact_coefficient < 0.0 or borrow_multiplier < 0.0:
+    if aum <= 0.0 or spread_multiplier < 0.0 or impact_coefficient < 0.0 or borrow_multiplier < 0.0:
         raise ValueError("aum must be positive and cost multipliers non-negative")
     output = coefficients.copy()
     root_aum = np.sqrt(aum)
@@ -159,6 +160,7 @@ def apply_costs(
         prefix = leg.removesuffix("_")
         prefix = f"{prefix}_" if prefix else ""
         impact_name = f"{prefix}impact_cost"
+        output[f"{prefix}spread_cost"] *= spread_multiplier
         output[impact_name] = impact_coefficient * root_aum * output[f"{prefix}impact_coefficient"]
         output[f"{prefix}borrow_cost"] *= borrow_multiplier
         output[f"{prefix}net_return"] = (

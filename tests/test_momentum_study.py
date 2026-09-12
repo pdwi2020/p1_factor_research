@@ -8,6 +8,7 @@ import pandas as pd
 from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.momentum_study import (
     VARIANT_ORDER,
+    build_cost_sensitivity,
     eligibility_changes_by_year,
     load_study_config,
     price_only_context_signals,
@@ -22,6 +23,26 @@ def test_default_config_fixes_eight_trials() -> None:
     assert int(config["inference"]["trials"]) == 8
     assert len(VARIANT_ORDER) == 8
     assert int(config["selection"]["embargo_weeks"]) >= 4
+    assert config["costs"]["sensitivity_spread"] == [0.25, 0.5, 1.0]
+
+
+def test_cost_sensitivity_contains_full_three_way_grid() -> None:
+    config = load_study_config("configs/momentum_study.yaml")
+    dates = pd.bdate_range("2017-01-03", periods=4)
+    coefficients = pd.DataFrame(index=dates)
+    coefficients["gross_exposure"] = 2.0
+    for prefix in ("", "long_", "short_"):
+        coefficients[f"{prefix}gross_return"] = 0.001
+        coefficients[f"{prefix}spread_cost"] = 0.0001
+        coefficients[f"{prefix}impact_coefficient"] = 1e-8
+        coefficients[f"{prefix}borrow_cost"] = 0.00001
+
+    table = build_cost_sensitivity(coefficients, config)
+
+    assert len(table) == 27
+    assert set(table["spread_multiplier"]) == {0.25, 0.5, 1.0}
+    assert set(table["impact_coefficient"]) == {0.5, 1.0, 2.0}
+    assert set(table["borrow_multiplier"]) == {0.5, 1.0, 2.0}
 
 
 def test_eligibility_changes_are_reported_by_year() -> None:

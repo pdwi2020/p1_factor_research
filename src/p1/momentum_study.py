@@ -399,6 +399,8 @@ def build_test_table(
     selected: str,
     sharpe_variance: float,
     config: dict[str, object],
+    *,
+    spread_multiplier: float = 1.0,
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
     study = config["study"]
     costs = config["costs"]
@@ -409,6 +411,7 @@ def build_test_table(
         evaluated = apply_costs(
             coefficients[name],
             aum=float(study["reference_aum"]),
+            spread_multiplier=spread_multiplier,
             impact_coefficient=float(costs["impact_coefficient"]),
         )
         evaluated = evaluated.loc[evaluated["gross_exposure"].gt(0.0)]
@@ -442,26 +445,29 @@ def build_cost_sensitivity(
     study = config["study"]
     costs = config["costs"]
     rows: list[dict[str, float]] = []
-    for impact in costs["sensitivity_impact"]:
-        for borrow in costs["sensitivity_borrow"]:
-            evaluated = apply_costs(
-                coefficients,
-                aum=float(study["reference_aum"]),
-                impact_coefficient=float(impact),
-                borrow_multiplier=float(borrow),
-            )
-            sample = _window_sample(evaluated, str(study["test_start"]), str(study["test_end"]))
-            rows.append(
-                {
-                    "impact_coefficient": float(impact),
-                    "borrow_multiplier": float(borrow),
-                    "net_annualized_sharpe": annualized_sharpe(sample["net_return"]),
-                    "annualized_net_return": float(sample["net_return"].mean() * TRADING_DAYS_PER_YEAR),
-                    "annualized_spread_cost": float(sample["spread_cost"].mean() * TRADING_DAYS_PER_YEAR),
-                    "annualized_impact_cost": float(sample["impact_cost"].mean() * TRADING_DAYS_PER_YEAR),
-                    "annualized_borrow_cost": float(sample["borrow_cost"].mean() * TRADING_DAYS_PER_YEAR),
-                }
-            )
+    for spread in costs["sensitivity_spread"]:
+        for impact in costs["sensitivity_impact"]:
+            for borrow in costs["sensitivity_borrow"]:
+                evaluated = apply_costs(
+                    coefficients,
+                    aum=float(study["reference_aum"]),
+                    spread_multiplier=float(spread),
+                    impact_coefficient=float(impact),
+                    borrow_multiplier=float(borrow),
+                )
+                sample = _window_sample(evaluated, str(study["test_start"]), str(study["test_end"]))
+                rows.append(
+                    {
+                        "spread_multiplier": float(spread),
+                        "impact_coefficient": float(impact),
+                        "borrow_multiplier": float(borrow),
+                        "net_annualized_sharpe": annualized_sharpe(sample["net_return"]),
+                        "annualized_net_return": float(sample["net_return"].mean() * TRADING_DAYS_PER_YEAR),
+                        "annualized_spread_cost": float(sample["spread_cost"].mean() * TRADING_DAYS_PER_YEAR),
+                        "annualized_impact_cost": float(sample["impact_cost"].mean() * TRADING_DAYS_PER_YEAR),
+                        "annualized_borrow_cost": float(sample["borrow_cost"].mean() * TRADING_DAYS_PER_YEAR),
+                    }
+                )
     return pd.DataFrame(rows)
 
 
@@ -776,6 +782,14 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
     )
     selected, selection, sharpe_variance = select_variant(coefficients, config)
     test_table, evaluated_samples = build_test_table(coefficients, selected, sharpe_variance, config)
+    half_spread_table, _ = build_test_table(
+        coefficients,
+        selected,
+        sharpe_variance,
+        config,
+        spread_multiplier=0.5,
+    )
+    half_spread_table.insert(2, "spread_multiplier", 0.5)
     sensitivity = build_cost_sensitivity(coefficients[selected], config)
     capacity = build_capacity_table(coefficients[selected], config)
     crashes = build_crash_table(evaluated_samples, daily_momentum, config)
@@ -794,6 +808,7 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
 
     selection.to_csv(out_dir / "variants_selection.csv", index=False)
     test_table.to_csv(out_dir / "variants_test.csv", index=False)
+    half_spread_table.to_csv(out_dir / "spread_half_robustness.csv", index=False)
     sensitivity.to_csv(out_dir / "costs_sensitivity.csv", index=False)
     capacity.to_csv(out_dir / "capacity.csv", index=False)
     crashes.to_csv(out_dir / "crashes.csv", index=False)

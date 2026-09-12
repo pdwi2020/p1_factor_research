@@ -49,6 +49,19 @@ def test_square_root_impact_scales_with_aum() -> None:
     assert quadrupled.loc[dates[1], "impact_cost"] == pytest.approx(2.0 * base.loc[dates[1], "impact_cost"])
 
 
+def test_spread_multiplier_scales_spread_cost_only() -> None:
+    dates = pd.bdate_range("2024-01-02", periods=3)
+    weights = pd.DataFrame({"A": [0.0, 1.0, 1.0], "B": [0.0, -1.0, -1.0]}, index=dates)
+    coefficients = daily_cost_coefficients(weights, **_constant_inputs(dates, ["A", "B"]))
+
+    primary = apply_costs(coefficients, aum=10_000_000.0)
+    halved = apply_costs(coefficients, aum=10_000_000.0, spread_multiplier=0.5)
+
+    assert halved.loc[dates[1], "spread_cost"] == pytest.approx(0.5 * primary.loc[dates[1], "spread_cost"])
+    assert halved.loc[dates[1], "impact_cost"] == pytest.approx(primary.loc[dates[1], "impact_cost"])
+    assert halved.loc[dates[1], "borrow_cost"] == pytest.approx(primary.loc[dates[1], "borrow_cost"])
+
+
 def test_market_inputs_use_traded_prices_for_dollar_volume() -> None:
     from p1.research_costs import rolling_market_inputs
 

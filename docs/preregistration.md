@@ -200,6 +200,7 @@ One research run writes the following derived artifacts under
 - `summary.json`;
 - `variants_test.csv`;
 - `variants_selection.csv`;
+- `spread_half_robustness.csv`;
 - `costs_sensitivity.csv`;
 - `capacity.csv`;
 - `crashes.csv`;
@@ -300,3 +301,17 @@ the preceding month.
 | Residual unscaled monthly net Sharpe | -0.158 | -0.197 |
 | Value-weighted check net Sharpe | 0.332 | 0.332 |
 | Daily survivorship-bound annualized gap | 0.23% | 0.23% |
+
+### 2026-09-12: spread sensitivity
+
+The first run varied impact and borrow assumptions while holding the estimated
+half-spread fixed. The sensitivity grid now also evaluates spread multipliers
+of 0.25, 0.5, and 1.0, producing 27 combinations. A separate table reports all
+eight registered variants at a 0.5 spread multiplier. The primary specification
+remains unchanged at a multiplier of 1.0.
+
+| Selected-variant statistic | Primary spread | Half spread |
+| --- | ---: | ---: |
+| Net Sharpe | -0.021 | 0.162 |
+| Newey-West t-statistic | -0.072 | 0.550 |
+| Annualized spread cost | 0.047 | 0.024 |
