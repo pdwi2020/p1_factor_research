@@ -1,0 +1,2 @@
+variant,implementation_lag_days,observations,gross_annualized_sharpe,net_annualized_sharpe,net_sharpe_ci_lower,net_sharpe_ci_upper,newey_west_lag,newey_west_t,net_max_drawdown,average_daily_one_way_turnover,net_hit_rate,probabilistic_sharpe_ratio,deflated_sharpe_ratio,dsr_n_trials,harvey_liu_zhu_t_gt_3,two_sided_p_value
+raw_scaled_monthly,1,2334,0.4913693161,-0.0126858642,-0.6566602667,0.6312885382,8,-0.04272060565,-0.2676621099,0.01995148152,0.5351328192,0.4846006738,0.07025436463,8,False,0.9659242536
