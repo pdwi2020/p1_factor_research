@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,7 @@ from p1.yf_resilient import ResilientYFinance
 LOGGER = logging.getLogger(__name__)
 LONG_PANEL_COLUMNS = ["date", "ticker", "open", "high", "low", "close", "adj_close", "raw_close", "volume"]
 PRICE_COLUMNS = LONG_PANEL_COLUMNS[2:]
+UNSCREENED_PANEL_FILENAME = "panel_long_unscreened.parquet"
 ELIGIBILITY_COLUMNS = [
     "date",
     "ticker",
@@ -32,6 +34,8 @@ BAD_PRINT_COLUMNS = [
     "next_return",
 ]
 PANEL_PRICE_COLUMNS = ["open", "high", "low", "close", "adj_close", "raw_close"]
+_SPLIT_RATIOS = (2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 50)
+STANDARD_SPLIT_FACTORS = tuple(sorted([float(ratio) for ratio in _SPLIT_RATIOS] + [1.0 / ratio for ratio in _SPLIT_RATIOS]))
 
 
 def _empty_long_panel() -> pd.DataFrame:
@@ -84,12 +88,64 @@ def trim_incomplete_final_dates(
     return frame.reset_index(drop=True), dropped
 
 
-def detect_bad_prints(long_panel: pd.DataFrame) -> pd.DataFrame:
-    """Identify split-basis errors, spike reversals, and non-finite returns."""
+def _near_standard_split(price_factor: pd.Series, candidate: pd.Series, tolerance: float) -> pd.Series:
+    """Flag candidate price factors within ``tolerance`` of a standard split ratio."""
+    near = pd.Series(False, index=price_factor.index)
+    values = price_factor.loc[candidate].to_numpy(dtype=float)
+    if values.size:
+        factors = np.asarray(STANDARD_SPLIT_FACTORS)
+        distance = np.abs(np.log(values[:, None] / factors[None, :])).min(axis=1)
+        near.loc[candidate] = distance <= np.log1p(tolerance)
+    return near
+
+
+def _split_listed_nearby(
+    frame: pd.DataFrame,
+    candidate: pd.Series,
+    split_dates: Mapping[str, Iterable[object]] | None,
+    window: int,
+) -> pd.Series:
+    """Flag candidate rows with a listed split within ``window`` observations of the same name."""
+    listed = pd.Series(False, index=frame.index)
+    if not split_dates:
+        return listed
+    dates = frame["date"].to_numpy(dtype="datetime64[ns]")
+    rows_by_ticker = frame.groupby("ticker", sort=False).indices
+    for row in frame.index[candidate]:
+        events = split_dates.get(frame.at[row, "ticker"])
+        if events is None:
+            continue
+        event_dates = pd.DatetimeIndex(pd.to_datetime(list(events))).normalize().to_numpy(dtype="datetime64[ns]")
+        if event_dates.size == 0:
+            continue
+        ticker_dates = dates[rows_by_ticker[frame.at[row, "ticker"]]]
+        row_position = np.searchsorted(ticker_dates, dates[row])
+        event_positions = np.searchsorted(ticker_dates, event_dates)
+        listed.at[row] = bool(np.any(np.abs(event_positions - row_position) <= window))
+    return listed
+
+
+def detect_bad_prints(
+    long_panel: pd.DataFrame,
+    *,
+    split_dates: Mapping[str, Iterable[object]] | None = None,
+    split_window_days: int = 5,
+    ratio_tolerance: float = 0.03,
+) -> pd.DataFrame:
+    """Identify split-basis errors, spike reversals, and non-finite returns.
+
+    A day whose price jump and volume change mirror each other is treated as a
+    split-basis error only when a split is listed for that name within
+    ``split_window_days`` observations or the price factor is a standard split
+    ratio. Other such days are genuine large moves; they are kept and listed for
+    review.
+    """
     required = {"date", "ticker", "adj_close", "volume"}
     missing = required.difference(long_panel.columns)
     if missing:
         raise ValueError(f"panel missing bad-print inputs: {sorted(missing)}")
+    if split_window_days < 0 or not 0.0 < ratio_tolerance < 1.0:
+        raise ValueError("split_window_days must be non-negative and ratio_tolerance in (0, 1)")
     if long_panel.empty:
         return pd.DataFrame(columns=BAD_PRINT_COLUMNS)
 
@@ -106,20 +162,29 @@ def detect_bad_prints(long_panel: pd.DataFrame) -> pd.DataFrame:
     volume_ratio = frame["volume"].divide(previous_volume)
     next_return = grouped["adj_close"].shift(-1).divide(frame["adj_close"]).sub(1.0)
 
-    split_boundary = (
+    mirrored_jump = (
         (price_factor.lt(0.55) | price_factor.gt(1.9))
         & (volume_ratio.mul(price_factor).sub(1.0).abs().lt(0.35))
     )
+    split_evidence = _near_standard_split(price_factor, mirrored_jump, ratio_tolerance) | _split_listed_nearby(
+        frame,
+        mirrored_jump,
+        split_dates,
+        split_window_days,
+    )
+    split_boundary = mirrored_jump & split_evidence
     spike_and_revert = adjusted_return.gt(0.50) & next_return.lt(-0.30)
     non_finite = adjusted_return.notna() & ~np.isfinite(adjusted_return)
     excluded = split_boundary | spike_and_revert | non_finite
-    large_return_review = adjusted_return.gt(1.0) & ~excluded
+    large_move_review = mirrored_jump & ~excluded
+    large_return_review = adjusted_return.gt(1.0) & ~excluded & ~large_move_review
 
     records: list[pd.DataFrame] = []
     definitions = (
         (split_boundary, "split_boundary", "exclude"),
         (spike_and_revert, "spike_and_revert", "exclude"),
         (non_finite, "non_finite_return", "exclude"),
+        (large_move_review, "large_move_review", "review"),
         (large_return_review, "large_positive_return_review", "review"),
     )
     metrics = frame.loc[:, ["date", "ticker"]].assign(
@@ -166,6 +231,25 @@ def exclude_bad_print_prices(
     return frame
 
 
+def write_price_panels(
+    long_panel: pd.DataFrame,
+    parquet_dir: Path,
+    *,
+    columns: list[str] | None = None,
+) -> pd.DataFrame:
+    """Persist the long panel and its wide adjusted-close view."""
+    destination = Path(parquet_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    adj_close_wide = _empty_adj_close_panel()
+    if not long_panel.empty:
+        adj_close_wide = long_panel.pivot(index="date", columns="ticker", values="adj_close")
+        adj_close_wide = adj_close_wide.reindex(columns=columns or list(pd.unique(long_panel["ticker"])))
+        adj_close_wide.index.name = "date"
+    long_panel.to_parquet(destination / "panel_long.parquet", index=False)
+    adj_close_wide.to_parquet(destination / "panel_adj_close.parquet")
+    return adj_close_wide
+
+
 def build_price_panel(
     tickers: list[str],
     start: str,
@@ -173,7 +257,11 @@ def build_price_panel(
     resilient_client: ResilientYFinance,
     parquet_out: Path,
 ) -> dict[str, dict]:
-    """Download one ticker at a time, then persist long-form and wide parquet panels."""
+    """Download one ticker at a time and persist the unscreened panels.
+
+    The unscreened long panel is the fixed input of ``p1.splits``, which adds
+    traded closes, screens bad prints, and rewrites the study panels.
+    """
     parquet_dir = Path(parquet_out)
     parquet_dir.mkdir(parents=True, exist_ok=True)
 
@@ -215,17 +303,8 @@ def build_price_panel(
             "Excluded trailing panel dates below 99%% name coverage: %s",
             ", ".join(dropped_final_dates),
         )
-    bad_prints = detect_bad_prints(long_panel)
-    long_panel = exclude_bad_print_prices(long_panel, bad_prints)
-    adj_close_wide = _empty_adj_close_panel()
-    if not long_panel.empty:
-        adj_close_wide = long_panel.pivot(index="date", columns="ticker", values="adj_close")
-        adj_close_wide = adj_close_wide.reindex(columns=successful_tickers)
-        adj_close_wide.index.name = "date"
-
-    long_panel.to_parquet(parquet_dir / "panel_long.parquet", index=False)
-    adj_close_wide.to_parquet(parquet_dir / "panel_adj_close.parquet")
-    bad_prints.to_csv(parquet_dir / "bad_prints.csv", index=False)
+    long_panel.to_parquet(parquet_dir / UNSCREENED_PANEL_FILENAME, index=False)
+    write_price_panels(long_panel, parquet_dir, columns=successful_tickers)
 
     return {
         "stats": {
@@ -235,7 +314,6 @@ def build_price_panel(
         },
         "failed_tickers": failed_tickers,
         "dropped_final_dates": dropped_final_dates,
-        "bad_print_count": int(len(bad_prints)),
     }
 
 
@@ -343,8 +421,14 @@ def write_panel_diagnostics(
     out_dir: Path,
     start: str,
     end: str,
+    *,
+    bad_prints: pd.DataFrame | None = None,
 ) -> dict[str, object]:
-    """Persist coverage and point-in-time liquidity diagnostics for a panel."""
+    """Persist coverage, liquidity, and bad-print diagnostics for a panel.
+
+    Without an explicit ``bad_prints`` table the screen runs without split
+    histories, which is the state of a freshly built, unscreened panel.
+    """
     destination = Path(out_dir)
     destination.mkdir(parents=True, exist_ok=True)
 
@@ -353,15 +437,10 @@ def write_panel_diagnostics(
     first_distribution = first_date_distribution(first_dates)
     eligibility = compute_liquidity_eligibility(long_panel)
     eligible_count = daily_eligible_count(eligibility)
-    bad_print_path = destination / "bad_prints.csv"
-    bad_prints = (
-        pd.read_csv(bad_print_path)
-        if bad_print_path.exists()
-        else detect_bad_prints(long_panel)
-    )
-    if not bad_print_path.exists():
-        bad_prints.to_csv(bad_print_path, index=False)
+    if bad_prints is None:
+        bad_prints = detect_bad_prints(long_panel)
 
+    bad_prints.to_csv(destination / "bad_prints.csv", index=False)
     coverage.to_csv(destination / "coverage_by_year.csv", index=False)
     first_dates.to_csv(destination / "first_dates.csv", index=False)
     first_distribution.to_csv(destination / "first_date_distribution.csv", index=False)
@@ -396,6 +475,8 @@ def write_panel_diagnostics(
 
 
 __all__ = [
+    "STANDARD_SPLIT_FACTORS",
+    "UNSCREENED_PANEL_FILENAME",
     "build_price_panel",
     "compute_liquidity_eligibility",
     "daily_eligible_count",
@@ -407,4 +488,5 @@ __all__ = [
     "panel_first_dates",
     "trim_incomplete_final_dates",
     "write_panel_diagnostics",
+    "write_price_panels",
 ]

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import pandas as pd
 import pytest
+from pandas.testing import assert_frame_equal
 
-from p1.splits import add_raw_close, normalize_split_history, raw_close_from_splits
+from p1.panel import UNSCREENED_PANEL_FILENAME, load_panel
+from p1.splits import add_raw_close, enrich_panel, normalize_split_history, raw_close_from_splits
 
 
 def test_raw_close_reverses_forward_and_reverse_splits() -> None:
@@ -49,3 +51,50 @@ def test_normalize_split_history_combines_same_day_events() -> None:
     assert normalized.to_dict(orient="records") == [
         {"date": pd.Timestamp("2020-01-02"), "ratio": 6.0}
     ]
+
+
+def test_enrich_panel_screens_from_the_unscreened_panel_and_is_repeatable(tmp_path) -> None:
+    panel_dir = tmp_path / "panel"
+    split_dir = tmp_path / "splits"
+    panel_dir.mkdir()
+    split_dir.mkdir()
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"])
+    rows: list[dict[str, object]] = []
+    for ticker, prices, volumes in (
+        ("HALF", [10.0, 20.0, 20.0], [1_000.0, 500.0, 500.0]),
+        ("CRASH", [10.0, 4.0, 4.2], [1_000.0, 2_300.0, 2_000.0]),
+    ):
+        for date, price, volume in zip(dates, prices, volumes, strict=True):
+            rows.append(
+                {
+                    "date": date,
+                    "ticker": ticker,
+                    "open": price,
+                    "high": price,
+                    "low": price,
+                    "close": price,
+                    "adj_close": price,
+                    "raw_close": float("nan"),
+                    "volume": volume,
+                }
+            )
+    pd.DataFrame(rows).to_parquet(panel_dir / UNSCREENED_PANEL_FILENAME, index=False)
+    for ticker in ("HALF", "CRASH"):
+        pd.DataFrame(columns=["date", "ratio"]).to_csv(split_dir / f"{ticker}.csv", index=False)
+
+    first = enrich_panel(panel_dir, split_dir)
+    first_flags = pd.read_csv(panel_dir / "bad_prints.csv")
+    second = enrich_panel(panel_dir, split_dir)
+    long_panel, wide_panel = load_panel(panel_dir)
+
+    assert_frame_equal(first, second)
+    assert_frame_equal(first_flags, pd.read_csv(panel_dir / "bad_prints.csv"))
+    assert first_flags.set_index("ticker")["flag_type"].to_dict() == {
+        "CRASH": "large_move_review",
+        "HALF": "split_boundary",
+    }
+    halved = long_panel["ticker"].eq("HALF") & long_panel["date"].eq(dates[1])
+    assert long_panel.loc[halved, "adj_close"].isna().all()
+    assert long_panel.loc[long_panel["ticker"].eq("CRASH"), "adj_close"].notna().all()
+    assert long_panel["raw_close"].notna().sum() == 5
+    assert wide_panel.shape == (3, 2)

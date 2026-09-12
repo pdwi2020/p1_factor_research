@@ -373,3 +373,30 @@ on 157,508 panel name-days, or 1.7% of the panel.
 | Dollar-volume-weighted check net Sharpe | 0.332 | 0.263 |
 | Portfolio break-even AUM | $5.52M | $10.63M |
 | Daily survivorship-bound annualized gap | 0.23% | -0.05% |
+
+### 2026-09-12: split evidence for split-boundary exclusions
+
+The bad-print screen treated any day whose price factor and volume ratio
+mirrored each other as a split-basis error. Crash days with a volume spike
+share that signature, so the screen deleted genuine moves such as AIG on
+2008-09-15, several energy names on 2020-03-09, GME on 2021-02-02, and WAL on
+2023-03-13. Setting a row to missing removes both that day's return and the
+next day's return. A mirrored jump is now excluded only when the cached split
+history lists a split for the name within five observations or the price
+factor is within 3% of a standard split ratio. The screen runs in the split
+step, which reads the builder's unscreened panel, so repeated runs give the
+same result. The panel was rebuilt offline from the cached downloads and the
+saved universe. It has the same 2,554 names and 9,062,772 rows, and only the
+36 released rows changed. Fourteen split-boundary rows remain excluded. The 36
+released rows are listed as `large_move_review`; five of them rebound by more
+than 50% on the next day, and one of those five, TPC on 2020-03-17, was
+investable.
+
+| Statistic | Split-invariant dollar volume | Split evidence required |
+| --- | ---: | ---: |
+| Selected net Sharpe | 0.003 | 0.012 |
+| Selected Newey-West t-statistic | 0.01 | 0.04 |
+| Raw unscaled monthly net Sharpe | -0.015 | -0.008 |
+| Dollar-volume-weighted check net Sharpe | 0.263 | 0.273 |
+| Portfolio break-even AUM | $10.63M | $12.91M |
+| Daily survivorship-bound annualized gap | -0.05% | 0.10% |

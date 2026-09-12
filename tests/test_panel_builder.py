@@ -4,6 +4,7 @@ import pandas as pd
 from pandas.testing import assert_frame_equal
 
 from p1.panel import (
+    UNSCREENED_PANEL_FILENAME,
     build_price_panel,
     compute_liquidity_eligibility,
     daily_eligible_count,
@@ -43,17 +44,39 @@ class FakeResilientYFinance:
         return self.histories.get(ticker, pd.DataFrame())
 
 
+def _price_rows(cases: dict[str, tuple[list[float], list[float]]]) -> pd.DataFrame:
+    dates = pd.date_range("2024-01-01", periods=3 * len(cases), freq="D")
+    rows: list[dict[str, object]] = []
+    for offset, (ticker, (prices, volumes)) in enumerate(cases.items()):
+        for date, price, volume in zip(dates[offset * 3 : offset * 3 + 3], prices, volumes, strict=True):
+            rows.append(
+                {
+                    "date": date,
+                    "ticker": ticker,
+                    "open": price,
+                    "high": price,
+                    "low": price,
+                    "close": price,
+                    "adj_close": price,
+                    "volume": volume,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
 def test_build_panel_assembles_long_and_wide(tmp_path) -> None:
     tickers = ["AAPL", "MSFT", "NVDA"]
     client = FakeResilientYFinance({ticker: _history_frame(ticker) for ticker in tickers})
 
     result = build_price_panel(tickers, "2024-01-01", "2024-01-05", client, tmp_path)
     long_panel = pd.read_parquet(tmp_path / "panel_long.parquet")
+    unscreened = pd.read_parquet(tmp_path / UNSCREENED_PANEL_FILENAME)
     wide_panel = pd.read_parquet(tmp_path / "panel_adj_close.parquet")
 
     assert result["stats"] == {"requested": 3, "successful": 3, "failed": 0}
     assert result["failed_tickers"] == []
     assert len(long_panel) == 15
+    assert_frame_equal(unscreened, long_panel)
     assert wide_panel.shape == (5, 3)
     assert wide_panel.columns.tolist() == tickers
 
@@ -84,7 +107,7 @@ def test_build_panel_drops_incomplete_trailing_date(tmp_path) -> None:
         FakeResilientYFinance(histories),
         tmp_path,
     )
-    long_panel = pd.read_parquet(tmp_path / "panel_long.parquet")
+    long_panel = pd.read_parquet(tmp_path / UNSCREENED_PANEL_FILENAME)
 
     assert result["dropped_final_dates"] == ["2024-01-05"]
     assert long_panel["date"].max() == pd.Timestamp("2024-01-04")
@@ -103,29 +126,14 @@ def test_trim_incomplete_final_dates_validates_threshold() -> None:
 
 
 def test_bad_print_detection_and_exclusion() -> None:
-    dates = pd.date_range("2024-01-01", periods=12, freq="D")
-    cases = {
-        "SPLIT": ([10.0, 20.0, 20.0], [1_000.0, 500.0, 500.0]),
-        "SPIKE": ([10.0, 16.0, 10.0], [1_000.0, 1_000.0, 1_000.0]),
-        "INF": ([10.0, float("inf"), 10.0], [1_000.0, 1_000.0, 1_000.0]),
-        "REVIEW": ([10.0, 25.0, 25.0], [1_000.0, 1_000.0, 1_000.0]),
-    }
-    rows: list[dict[str, object]] = []
-    for offset, (ticker, (prices, volumes)) in enumerate(cases.items()):
-        for date, price, volume in zip(dates[offset * 3 : offset * 3 + 3], prices, volumes, strict=True):
-            rows.append(
-                {
-                    "date": date,
-                    "ticker": ticker,
-                    "open": price,
-                    "high": price,
-                    "low": price,
-                    "close": price,
-                    "adj_close": price,
-                    "volume": volume,
-                }
-            )
-    panel = pd.DataFrame(rows)
+    panel = _price_rows(
+        {
+            "SPLIT": ([10.0, 20.0, 20.0], [1_000.0, 500.0, 500.0]),
+            "SPIKE": ([10.0, 16.0, 10.0], [1_000.0, 1_000.0, 1_000.0]),
+            "INF": ([10.0, float("inf"), 10.0], [1_000.0, 1_000.0, 1_000.0]),
+            "REVIEW": ([10.0, 25.0, 25.0], [1_000.0, 1_000.0, 1_000.0]),
+        }
+    )
 
     flags = detect_bad_prints(panel)
     cleaned = exclude_bad_print_prices(panel, flags)
@@ -145,6 +153,29 @@ def test_bad_print_detection_and_exclusion() -> None:
         assert actual.isna().all().all()
     review_date = flags.loc[flags["action"].eq("review"), "date"].iloc[0]
     assert cleaned.loc[cleaned["date"].eq(review_date), "adj_close"].notna().all()
+
+
+def test_split_boundary_requires_split_evidence() -> None:
+    # CRASH is a genuine -60% day on 2.3x volume; LISTED has a vendor-listed split on
+    # its jump day; THIRD jumps by a standard 1:3 factor with no listing.
+    panel = _price_rows(
+        {
+            "CRASH": ([10.0, 4.0, 4.2], [1_000.0, 2_300.0, 2_000.0]),
+            "LISTED": ([100.0, 36.0, 36.0], [1_000.0, 2_780.0, 2_780.0]),
+            "THIRD": ([30.0, 10.0, 10.0], [1_000.0, 3_000.0, 3_000.0]),
+        }
+    )
+    listed_jump = panel.loc[panel["ticker"].eq("LISTED"), "date"].iloc[1]
+
+    flags = detect_bad_prints(panel, split_dates={"CRASH": [], "LISTED": [listed_jump]})
+    cleaned = exclude_bad_print_prices(panel, flags)
+
+    outcome = flags.set_index("ticker")[["flag_type", "action"]]
+    assert outcome.loc["CRASH"].tolist() == ["large_move_review", "review"]
+    assert outcome.loc["LISTED"].tolist() == ["split_boundary", "exclude"]
+    assert outcome.loc["THIRD"].tolist() == ["split_boundary", "exclude"]
+    assert cleaned.loc[cleaned["ticker"].eq("CRASH"), "adj_close"].notna().all()
+    assert cleaned["adj_close"].isna().sum() == 2
 
 
 def test_load_panel_roundtrip(tmp_path) -> None:

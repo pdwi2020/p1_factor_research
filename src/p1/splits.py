@@ -9,6 +9,14 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from p1.panel import (
+    UNSCREENED_PANEL_FILENAME,
+    detect_bad_prints,
+    exclude_bad_print_prices,
+    write_panel_diagnostics,
+    write_price_panels,
+)
+
 
 LOGGER = logging.getLogger(__name__)
 SPLIT_COLUMNS = ["date", "ratio"]
@@ -127,28 +135,38 @@ def add_raw_close(long_panel: pd.DataFrame, split_dir: Path) -> pd.DataFrame:
 
 
 def enrich_panel(panel_dir: Path, split_dir: Path) -> pd.DataFrame:
-    """Persist traded closes and refresh panel liquidity diagnostics."""
+    """Add traded closes, screen bad prints with split histories, and write the study panels.
+
+    The unscreened panel written by the builder is the input, so rerunning this
+    step always starts from the same source rows.
+    """
     panel_path = Path(panel_dir)
-    long_path = panel_path / "panel_long.parquet"
-    frame = add_raw_close(pd.read_parquet(long_path), split_dir)
-    temporary = long_path.with_suffix(".parquet.tmp")
-    frame.to_parquet(temporary, index=False)
-    temporary.replace(long_path)
+    source = panel_path / UNSCREENED_PANEL_FILENAME
+    if not source.exists():
+        raise FileNotFoundError(f"missing unscreened panel {source}; run make panel-long first")
+    frame = add_raw_close(pd.read_parquet(source), split_dir)
+    split_dates = {
+        ticker: load_split_history(split_dir, ticker).index for ticker in frame["ticker"].unique()
+    }
+    bad_prints = detect_bad_prints(frame, split_dates=split_dates)
+    screened = exclude_bad_print_prices(frame, bad_prints)
+    write_price_panels(screened, panel_path)
 
-    from p1.panel import write_panel_diagnostics
-
-    valid_dates = pd.to_datetime(frame["date"]).dropna()
+    valid_dates = pd.to_datetime(screened["date"]).dropna()
     write_panel_diagnostics(
-        frame,
+        screened,
         panel_path,
         valid_dates.min().date().isoformat(),
         valid_dates.max().date().isoformat(),
+        bad_prints=bad_prints,
     )
-    return frame
+    return screened
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Cache split histories and add traded closes to a panel.")
+    parser = argparse.ArgumentParser(
+        description="Cache split histories, add traded closes, and screen the panel for bad prints."
+    )
     parser.add_argument("--panel-dir", required=True, type=Path)
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--max-workers", type=int, default=8)
@@ -157,7 +175,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    panel = pd.read_parquet(args.panel_dir / "panel_long.parquet", columns=["ticker"])
+    panel = pd.read_parquet(args.panel_dir / UNSCREENED_PANEL_FILENAME, columns=["ticker"])
     tickers = panel["ticker"].dropna().astype(str).drop_duplicates().tolist()
     result = download_split_histories(tickers, args.out_dir, max_workers=args.max_workers)
     frame = enrich_panel(args.panel_dir, args.out_dir)
