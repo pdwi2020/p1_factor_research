@@ -138,11 +138,16 @@ To rebuild the panel from the local download cache with the saved universe and n
 ## Repository layout
 
 - `configs/momentum_study.yaml` fixes the registered study parameters.
+- `src/p1/run_russell_factor_panel.py` is the panel builder behind `make panel-long`, with `--universe-csv` and `--offline` for cache-only rebuilds.
 - `src/p1/panel.py` builds the price panel and implements the bad-print screen.
 - `src/p1/splits.py` caches split histories, reconstructs traded closes, and screens the panel.
+- `src/p1/french_data.py` downloads and normalizes the Ken French factor files.
+- `src/p1/survivorship_bound.py` builds the current-IWV UMD replica and compares it with French UMD.
 - `src/p1/momentum_signals.py` implements signals, portfolio formation, and volatility targeting.
 - `src/p1/research_costs.py` implements per-name costs and capacity calculations.
 - `src/p1/momentum_study.py` runs selection, testing, robustness checks, and figure generation.
+- Other modules under `src/p1/` support the 2024-2026 baseline report and the SUE/Sloan pilot described in the memo appendix.
+- `tests/` holds the offline test suite that CI runs on Python 3.11 and 3.12.
 - `results/published/` contains derived study tables and figures.
 - `results/published/baseline_2024_2026/` isolates the shorter baseline report.
 - `docs/preregistration.md` records the original design and dated amendments.
