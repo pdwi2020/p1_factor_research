@@ -632,7 +632,7 @@ def build_context_zoo(
     return table
 
 
-def build_value_weighted_robustness(
+def build_dollar_volume_weighted_robustness(
     selected: str,
     prices: pd.DataFrame,
     raw_close: pd.DataFrame,
@@ -866,7 +866,7 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
     capacity = build_capacity_table(coefficients[selected], config)
     crashes = build_crash_table(evaluated_samples, daily_momentum, config)
     zoo = build_context_zoo(prices, raw_close, eligibility, half_spread, daily_volatility, adv, config)
-    robustness = build_value_weighted_robustness(
+    robustness = build_dollar_volume_weighted_robustness(
         selected,
         prices,
         raw_close,
@@ -906,7 +906,7 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
         "selection_sharpe_variance": sharpe_variance,
         "selection_window": [str(config["study"]["selection_start"]), str(config["study"]["selection_end"])],
         "test_window": [str(config["study"]["test_start"]), str(config["study"]["test_end"])],
-        "value_weighted_robustness": robustness,
+        "dollar_volume_weighted_robustness": robustness,
         "cumulative_net_returns": _cumulative_payload(
             {
                 name: _window_sample(
