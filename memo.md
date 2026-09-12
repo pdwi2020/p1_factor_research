@@ -4,7 +4,7 @@
 
 This note reports a preregistered comparison of eight momentum strategies on a broad US equity panel. The trial set crosses raw 12-1 and residual momentum with monthly or weekly rebalancing and with or without volatility management. Selection uses five purged walk-forward folds from 2008 through 2016 at `$10M` in assets under management (AUM). Every trial is then reported over the held-out January 2017-April 2026 window with per-name spread, square-root impact, and borrow costs. `raw_scaled_monthly` has the highest mean selection score. Its held-out gross and net annualized Sharpes are 0.518 and 0.012; its Newey-West t-statistic is 0.039. None of the eight trials survives the registered Benjamini-Hochberg (BH) or Benjamini-Yekutieli (BY) correction.
 
-**TODO(Paritosh): interpretation**
+Momentum still orders US stocks by future return before costs: every variant earns a positive gross Sharpe ratio, between 0.33 and 0.57, over 2017-2026. That premium does not survive implementation. At `$10M`, estimated spread, impact, and borrow charges of about 6.5% a year absorb almost all of the selected variant's 6.6% gross return, and every net-Sharpe interval spans zero. Under the primary cost model, none of these designs is a tradable strategy in this universe and period. The conclusion depends most on the spread estimate: with half the estimated spread, the selected variant's net Sharpe rises to 0.195, still with a Newey-West t-statistic below one.
 
 ## Question and registered hypotheses
 
@@ -53,7 +53,7 @@ Source: [`results/published/survivorship_bound.csv`](results/published/survivors
 
 ![Current-IWV UMD replica and French UMD](results/published/survivorship_bound.png)
 
-**TODO(Paritosh): interpretation**
+The replica tracks French UMD closely, with a daily correlation of 0.94, a tracking error of 6.2% a year, and a mean gap of 0.1% a year. For a value-weighted momentum factor, the combined effect of using today's constituents and a different universe is therefore small relative to the factor's own volatility. That does not make the equal-weighted deciles in the main study unbiased. They give small names the same weight as large ones, and delistings concentrate among small names, so this gap probably understates the survivorship effect on the headline results. The direction of that effect is also unclear, because the panel misses both past losers that later failed and past winners that later collapsed.
 
 ## Methods
 
@@ -105,7 +105,7 @@ The held-out window has observations through April 16, 2026. Reported statistics
 
 Source: [`results/published/variants_selection.csv`](results/published/variants_selection.csv).
 
-**TODO(Paritosh): interpretation**
+Every variant lost money after costs over 2008-2016 as a whole, and only the two raw monthly variants had a profitable fold (fold 3, mid-2012 through 2013). Selection therefore picked the least unprofitable design, not a profitable one. `raw_scaled_monthly` ranked first because scaling cut its losses in the weakest folds, which fits Barroso and Santa-Clara's evidence that volatility management tames momentum's worst periods. Weekly rebalancing did worse than monthly rebalancing in all four pairs, as higher turnover would predict under per-name costs; in the test window, raw weekly portfolios trade twice as much as raw monthly ones. The very negative fold-1 scores of the scaled residual variants rest on about 93 live days and carry little information.
 
 ### Held-out test window
 
@@ -128,7 +128,7 @@ Source: [`results/published/variants_test.csv`](results/published/variants_test.
 
 ![Test-window net Sharpe intervals](results/published/figures/research_sharpe_ci.png)
 
-**TODO(Paritosh): interpretation**
+Out of sample the pattern repeats. Gross Sharpe ratios range from 0.33 to 0.57, but net Sharpe ratios run from 0.012 for the selected variant down to -0.543, and each 95% interval is about 1.3 Sharpe units wide, far wider than the gaps between variants. The selected variant ends the window slightly below its starting value despite a positive net Sharpe, because its net return of about 0.1% a year is smaller than the drag from its volatility. Volatility scaling improves the raw signal's net Sharpe, t-statistic, and drawdown at both frequencies, and it cuts the monthly variant's maximum drawdown from 55% to 23%. Residual momentum does not deliver the gains reported by Blitz, Huij, and Martens. Its unscaled monthly version earns a higher gross Sharpe than raw momentum, 0.432 against 0.373, but a much lower net Sharpe, -0.202 against -0.008, and residual momentum trails raw momentum after costs in three of the four pairings. Two design differences may contribute: the residuals here are estimated out of sample, and every result is net of per-name costs.
 
 ## Robustness
 
@@ -236,7 +236,7 @@ The context zoo is corrected separately from the registered momentum trials. `lo
 
 Source: [`results/published/zoo.csv`](results/published/zoo.csv) and [`results/published/summary.json`](results/published/summary.json).
 
-**TODO(Paritosh): interpretation**
+Weighting the selected specification by trailing dollar volume raises its net Sharpe from 0.012 to 0.273. The check does not separate gross returns from costs, but liquid names have narrower estimated spreads and smaller impact, so lower costs are the likely source of much of the gain. If a tradable version of this strategy exists, it probably lives in the more liquid part of the universe. The check is not a registered trial and is not corrected for multiple testing, so it is a lead for a new preregistered study rather than a finding. None of the context factors earns a positive net return. Short-term reversal loses the most, as expected for a high-turnover signal under per-name costs, and the low-volatility and low-idiosyncratic-volatility portfolios also lose money after costs over this window.
 
 ## Limitations
 
@@ -256,13 +256,13 @@ All test results use one historical period and one current-constituent universe.
 
 The registered workflow produces an eight-row held-out result table, per-name net returns, selection diagnostics, a 27-row cost grid, half-spread and timing checks, leg-level capacity, crash windows, a current-universe bound, and a separately corrected context zoo. The published outputs are deterministic at ten significant digits when the ignored source panel, split cache, and French files are available.
 
-**TODO(Paritosh): interpretation**
+The main finding is negative and specific. Before costs, momentum still sorts US stocks by future return. After realistic per-name costs at `$10M`, no monthly or weekly decile design earns a reliable return in this universe over 2017-2026, and neither residualizing the signal nor scaling it by volatility changes that at conventional significance levels. Volatility scaling is still worth keeping: it cut the loss in the 2009 momentum crash from 54% to 16% and the test-window maximum drawdown from 55% to 23%, without lowering net Sharpe. The result is most sensitive to the spread model, which is both the largest cost and the least certain input. The most useful next steps are a point-in-time universe that includes delisted names, an independent check of the spread estimates against quoted spreads for a sample of names, and a preregistered liquidity-weighted design.
 
 ## Appendix: negative SUE/Sloan pilot
 
 An earlier bounded pilot combined Standardized Unexpected Earnings and Sloan accruals on 33 large-cap stocks using public earnings and filing data. It was an operational test of point-in-time alignment, preprocessing, portfolio accounting, and real-data failure handling. Its held-out result was negative and is not part of the registered eight-trial momentum study, the headline table, or the current multiple-testing correction. The pilot code and bounded configuration remain in the repository because they exercise the separate fundamentals path.
 
-**TODO(Paritosh): interpretation**
+A 33-stock sample is far too small to detect an earnings-drift or accruals premium of plausible size, so the negative held-out result says little about either anomaly. The pilot's value was in exercising the point-in-time filing data path and the failure handling on real data.
 
 ## References
 

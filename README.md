@@ -49,6 +49,8 @@ The selected variant is `raw_scaled_monthly`. Selection used mean net Sharpe acr
 
 Source: [`results/published/variants_test.csv`](results/published/variants_test.csv). Neither BH nor BY produces a survivor at the registered 10% discovery rate.
 
+**What the results say.** Momentum still ranks US stocks before costs, with a gross Sharpe between 0.33 and 0.57 for every variant. At `$10M`, estimated spread, impact, and borrow costs of about 6.5% a year absorb nearly all of it, and no variant earns a reliable net return. Volatility scaling is the one clear improvement: it cut the 2009 crash loss from 54% to 16% and the test-window maximum drawdown from 55% to 23%. Residual momentum trails raw momentum after costs in three of four pairings. The conclusion is most sensitive to the spread model, the largest and least certain cost. The [memo](memo.md) discusses each result in detail.
+
 ![Test-window net Sharpe with 95% intervals](results/published/figures/research_sharpe_ci.png)
 
 ![Cumulative net returns for all variants](results/published/figures/research_cumulative_net.png)
