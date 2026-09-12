@@ -400,3 +400,25 @@ investable.
 | Dollar-volume-weighted check net Sharpe | 0.263 | 0.273 |
 | Portfolio break-even AUM | $10.63M | $12.91M |
 | Daily survivorship-bound annualized gap | -0.05% | 0.10% |
+
+### 2026-09-12: operational hypothesis tests and check naming
+
+The preregistration stated H1-H4 but did not define how each would be tested.
+The README and memo tables therefore apply operational tests that were written
+after the first run, and they label the column accordingly. H3 is evaluated on
+all four scaled and unscaled pairs for net Sharpe, and on the raw monthly pair
+for crash drawdown because the registered crash windows cover only that pair.
+Scaling lowered the worst registered crash drawdown from -0.586 to -0.185 and
+raised net Sharpe for both raw pairs, but it lowered net Sharpe for both
+residual pairs, so H3 is reported as partly supported. The robustness check
+that weights legs by trailing dollar volume is now called the
+dollar-volume-weighted check, and its summary key is
+`dollar_volume_weighted_robustness`. These changes affect labels and reporting
+only; no calculation changed.
+
+| Net Sharpe pair | Unscaled | Scaled |
+| --- | ---: | ---: |
+| Raw monthly | -0.008 | 0.012 |
+| Raw weekly | -0.340 | -0.288 |
+| Residual monthly | -0.202 | -0.389 |
+| Residual weekly | -0.335 | -0.543 |
