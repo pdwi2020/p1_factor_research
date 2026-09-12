@@ -1,4 +1,4 @@
-.PHONY: install test lint download french panel panel-long survivorship baseline research figures reproduce clean
+.PHONY: install test lint download french panel panel-long survivorship baseline research reproduce clean
 
 PYTHON ?= python3
 P1_CONFIG ?= configs/p1_config.yaml
@@ -76,10 +76,7 @@ research:
 		--out-dir "$(PUBLISHED_DIR)" \
 		--config "$(RESEARCH_CONFIG)"
 
-figures:
-	$(PYTHON) scripts/render_readme_figures.py
-
-reproduce: baseline figures
+reproduce: survivorship research
 
 clean:
 	rm -rf .coverage .pytest_cache .ruff_cache build dist htmlcov

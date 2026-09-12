@@ -1,145 +1,83 @@
-# P1 — Cross-Sectional Equity Factor Research on Russell 3000
+# P1: momentum research on a broad US equity panel
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
 [![CI](https://github.com/pdwi2020/p1_factor_research/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/pdwi2020/p1_factor_research/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-> A plain 12-1 momentum spread survives simple trading costs on a real Russell-3000 panel, but it does not survive scrutiny without caveats.
+## Research question
 
-## TL;DR
+Does a conventional raw 12–1 momentum signal, a French-three-factor residual-momentum signal, or a volatility-managed version retain positive performance after per-name spread, market-impact, and borrow costs? The registered comparison uses eight fixed variants, selects one using 2008–2016 purged walk-forward results, and reports every variant over the held-out January 2017–April 2026 test window.
 
-| Metric | Value |
-| --- | ---: |
-| Universe | 2,539 Russell-3000 names |
-| Panel | 1.25M rows, 2024-04-19 to 2026-04-17 |
-| Signal | 12-1 momentum decile spread |
-| Gross daily Sharpe | 0.44 |
-| Net (5+2 bps) Sharpe | 0.38 |
-| Newey-West t-stat | 0.43 |
-| Probabilistic Sharpe | 0.64 |
-| BARRA decomp | momentum 68.3% / other style 8.4% / sector 4.6% / specific 18.8% |
+## Headline test-window results
 
-![Momentum decile spread cumulative return](results/published/figures/momentum_decile_spread.png)
+The selected variant is `raw_scaled_monthly`. Selection used mean net Sharpe across five chronological folds at `$10M` in assets under management (AUM); all eight variants remain in the test and in the multiple-testing correction. Sharpe ratios below are annualized. The table reports a Newey–West (NW) t-statistic, Probabilistic Sharpe Ratio (PSR), Deflated Sharpe Ratio (DSR), and Benjamini–Hochberg (BH) and Benjamini–Yekutieli (BY) decisions. DSR uses `N = 8` trials.
 
-This repository is deliberately less promotional than most factor notebooks.
+| Variant | Selected | Gross Sharpe | Net Sharpe | NW t | Max drawdown | Turnover | PSR | DSR | BH | BY |
+| --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: | :---: |
+| `raw_unscaled_monthly` | No | 0.436367 | 0.045987 | 0.156651 | -0.519634 | 0.028928 | 0.555540 | 0.096779 | No | No |
+| `raw_unscaled_weekly` | No | 0.398953 | -0.308799 | -1.055476 | -0.796707 | 0.058421 | 0.170296 | 0.007846 | No | No |
+| `raw_scaled_monthly` | Yes | 0.577135 | 0.059822 | 0.200849 | -0.219232 | 0.019840 | 0.572142 | 0.104001 | No | No |
+| `raw_scaled_weekly` | No | 0.609410 | -0.259668 | -0.877939 | -0.433519 | 0.035212 | 0.213315 | 0.012343 | No | No |
+| `residual_unscaled_monthly` | No | 0.518108 | -0.150212 | -0.505003 | -0.440997 | 0.033203 | 0.323346 | 0.028395 | No | No |
+| `residual_unscaled_weekly` | No | 0.510485 | -0.270476 | -0.910506 | -0.499847 | 0.037857 | 0.204100 | 0.011404 | No | No |
+| `residual_scaled_monthly` | No | 0.511020 | -0.302789 | -0.961049 | -0.461197 | 0.039165 | 0.177129 | 0.008734 | No | No |
+| `residual_scaled_weekly` | No | 0.491010 | -0.440623 | -1.413807 | -0.529238 | 0.043547 | 0.088282 | 0.002513 | No | No |
 
-It uses a real broad-universe US equity panel, builds a simple cross-sectional momentum signal, and then reports the result with inference, cost, risk, and capacity diagnostics that are usually skipped.
+Source: [`results/published/variants_test.csv`](results/published/variants_test.csv). Each row contains 2,335 live test observations. Neither BH nor BY produces a survivor at the registered 10% discovery rate.
 
-The result is economically recognizable, visually inspectable, and intentionally modest in its claims.
+![Cumulative net returns for all variants](results/published/figures/research_cumulative_net.png)
 
-## Background
+## Data and survivorship bound
 
-Cross-sectional momentum is a sensible place to start because it is already well known.
+The local panel contains 9,065,188 daily rows for 2,554 names from January 3, 2007 through April 17, 2026. It is built from the current iShares IWV equity basket, not historical Russell membership. Coverage rises from 1,373 names in 2007 to 2,554 in 2026. A name is eligible when adjusted price is at least `$5` and trailing 20-day average dollar volume (ADV) is at least `$5M`.
 
-If a research stack cannot measure an old and heavily studied signal honestly, it has little business presenting more exotic factors as discovery.
+The survivorship artifact compares a current-IWV Up Minus Down (UMD) replica with French UMD. It measures their combined survivorship and universe difference; it is not a pure survivorship estimate.
 
-That framing matters because factor research is unusually vulnerable to three failure modes.
+| Frequency | Overlap | Observations | Correlation | Annualized mean gap | Tracking error |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Daily | 2008-02-01 to 2026-04-17 | 4,581 | 0.791924 | 0.006202 | 0.123487 |
+| Monthly | 2008-02-29 to 2026-03-31 | 218 | 0.745473 | 0.005915 | 0.120171 |
 
-The first is multiple testing.
+Source: [`results/published/survivorship_bound.csv`](results/published/survivorship_bound.csv).
 
-The second is pretending that gross returns tell the story.
-
-The third is treating data plumbing as an implementation detail rather than part of the research result.
-
-This repo is built to push against all three.
-
-The Russell-3000 panel used for the published run is large enough to make the exercise realistic.
-
-The sample is still short enough that statistical humility is mandatory.
-
-That combination makes the project useful.
-
-It shows how a standard factor behaves when the surrounding workflow is more serious than the signal itself.
+![Current-IWV UMD replica and French UMD](results/published/survivorship_bound.png)
 
 ## Methods
 
-- **Signal** — 12-1 momentum formed from the log return between `t-252` and `t-21`, then ranked cross-sectionally each day.
-- **Portfolio** — equal-weight long top decile versus short bottom decile, rebalanced daily with book-level dollar neutrality.
-- **Costs** — net returns apply `5 + 2` bps per unit of turnover rather than presenting gross and net as interchangeable.
-- **Inference** — Newey-West HAC statistics are used for daily alpha inference, with probabilistic Sharpe used as a reality check.
-- **Risk decomposition** — BARRA-style attribution splits total variance into style, sector, and specific components.
-- **Capacity** — Almgren-Chriss style capacity is swept across a log-spaced AUM grid from `$1M` to `$1B`.
-- **Validation stance** — the research panel is price-only, so the README stays within what that dataset can support honestly.
+- Raw momentum is the log adjusted-price return from `t-252` to `t-21`.
+- Residual momentum uses rolling monthly stock excess-return regressions on French MKT-RF, SMB, and HML. Regressions use at most 36 months, require 24, and aggregate standardized residuals from `t-12` through `t-2`.
+- Monthly and weekly variants hold equal-weight top- and bottom-decile legs. A close-of-day signal cannot affect returns until the next observed trading day.
+- Volatility-managed variants use the prior 126-day realized portfolio volatility, target 12% annualized volatility, cap leverage at 2, and lag the multiplier one day.
+- Per-name trading costs use a trailing 21-observation Corwin–Schultz half-spread and square-root impact `Y × sigma × sqrt(Q / ADV)` with `Y = 1` at the reference setting.
+- Borrow costs are 50 basis points annually, or 300 basis points when trailing ADV is below `$10M` or price is below `$10`.
+- Selection uses five purged walk-forward folds with a four-week embargo and `$10M` reference AUM.
+- Test inference reports Newey–West t-statistics, PSR, DSR with `N = 8`, the Harvey–Liu–Zhu `t > 3` flag, and BH/BY adjusted p-values.
 
-## 2007–2026 survivorship bound
+## Costs and capacity
 
-The extended local panel uses the current iShares IWV equity basket and contains 9,065,188 daily rows for 2,554 names from January 3, 2007 through April 17, 2026. Coverage rises from 1,373 names in 2007 to 2,554 in 2026. At each date, eligibility requires an adjusted price of at least `$5` and trailing 20-day average dollar volume of at least `$5M`; 2,092 names pass on the final panel date.
+For the selected variant at `$10M`, annualized gross return is `0.074006`; spread, impact, and borrow charges are `0.047790`, `0.011519`, and `0.006971`. Net annualized return is `0.007726`.
 
-The UMD replica is formed monthly from independent 2x3 sorts: a median size split and 30/70 prior 2–12 month momentum breakpoints. The four winner and loser portfolios are value-weighted, averaged across size groups, and held during the following month.
+The square-root-impact calculation evaluates 41 AUM levels from `$1M` to `$10B`. Portfolio break-even AUM is `$27,881,267`, and net Sharpe reaches half of its `$1M` value at `$9,821,719`. The short leg has negative net return at the bottom of the grid, so its separate break-even and half-Sharpe crossings are not reported.
 
-| Frequency | Overlap | Correlation | Annualized mean gap | Tracking error |
-| --- | --- | ---: | ---: | ---: |
-| Daily | 2008-02-01 to 2026-04-17 | 0.792 | 0.62% | 12.35% |
-| Monthly | 2008-02-29 to 2026-03-31 | 0.745 | 0.59% | 12.02% |
+![Square-root-impact capacity](results/published/figures/research_capacity.png)
 
-Table note: the annualized mean gap is `current-IWV replica minus French UMD`. It is treated as an estimate of survivorship plus universe bias, not as pure survivorship bias or a causal decomposition. The replica uses current IWV constituents and current fund holding quantities multiplied by historical prices as its size-weighting proxy, which is part of that bound.
+Sources: [`costs_sensitivity.csv`](results/published/costs_sensitivity.csv) and [`capacity.csv`](results/published/capacity.csv).
 
-![Current-IWV UMD replica versus French UMD](results/published/survivorship_bound.png)
+## Limitations
 
-## Headline Figures
+- The universe is the current IWV basket. Historical membership, delisted constituents, and point-in-time holding quantities are unavailable.
+- The result therefore includes survivorship and universe-selection effects that the bound cannot separate.
+- Prices and volumes come from a public market-data source and have not been reconciled to an institutional reference feed.
+- The residual signal is unavailable in the March–May 2009 crash window because the 2007 panel start does not provide enough regression and signal warm-up history.
+- Spread, impact, and borrow are daily reduced-form estimates. They do not model intraday scheduling, crowding, locates, recalls, or venue-level execution.
+- The value-weighted check uses current holding quantities as a size proxy and is not an additional registered trial.
+- Statistical uncertainty remains broad: every 95% net-Sharpe interval crosses zero, and no registered variant survives BH or BY correction.
 
-### Momentum decile spread
+## Reproduce
 
-![Cumulative return](results/published/figures/momentum_decile_spread.png)
-
-The cumulative series spans the full panel window and keeps the warm-up visible.
-
-The strategy only becomes investable on `2025-05-22` after the 252-day lookback and 21-day skip are available.
-
-Cumulative growth ends near `1.046x` gross and `1.038x` net.
-
-### IC decay across horizons
-
-![IC decay](results/published/figures/ic_decay.png)
-
-This chart plots the mean daily Spearman rank IC between the momentum signal and forward returns at `1d`, `5d`, `21d`, `63d`, `126d`, and `252d`.
-
-On the published run, IC is mildly positive through `63d`, turns negative by `126d`, and is unavailable at `252d` because the two-year sample is too short after signal formation is respected.
-
-Bootstrap confidence intervals are included where the panel supports them.
-
-### BARRA variance decomposition
-
-![BARRA decomposition](results/published/figures/barra_variance_decomposition.png)
-
-The published Russell summary reports a book dominated by momentum risk.
-
-Other style and sector variance are smaller, specific variance remains material, and the decomposition is reported from the published artifact rather than inferred from the chart.
-
-### Sharpe by regime
-
-![Sharpe by regime](results/published/figures/sharpe_by_regime.png)
-
-The repository does not ship a committed VIX series.
-
-The chart therefore uses an honest fallback: low-vol and high-vol month buckets built from 21-day realized volatility on an equal-weight Russell market proxy.
-
-Low-vol months are meaningfully friendlier to the spread than high-vol months.
-
-### Almgren-Chriss capacity curve
-
-![Capacity curve](results/published/figures/capacity_vs_decay.png)
-
-The chart restages the published capacity sweep with cleaner labeling, a decay color scale, and an explicit annotation showing that break-even is not bracketed within the published `$1M` to `$1B` grid.
-
-At the top of the sweep, expected net alpha remains about `2.10` bps per day.
-
-That is a statement about the tested range, not an argument for infinite capacity.
-
-## What's in the repo
-
-- `data/panel_russell3000/` is the default local location for the ignored Russell-3000 price panel.
-- `data/panel_r3000_2007/` is the ignored location for the extended current-IWV panel and its coverage diagnostics.
-- `results/published/` contains the small published summary, tables, capacity chart, and README figures.
-- `src/p1/` contains the research pipeline for factor construction, panel assembly, risk attribution, and capacity analysis.
-- `tests/` contains offline tests covering data loading, factor logic, metrics, risk, capacity, and pipeline behavior.
-- `memo.md` contains a longer narrative companion to the same published research outputs.
-
-## How to reproduce
+Create a Python 3.11 or 3.12 environment and run the offline checks:
 
 ```bash
-git clone https://github.com/pdwi2020/p1_factor_research.git
-cd p1_factor_research
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[dev]'
@@ -147,140 +85,43 @@ make lint
 make test
 ```
 
-The test suite uses generated fixtures and does not require network access or market-data downloads.
-
-Raw prices are intentionally not committed. To regenerate the research artifacts, place `panel_adj_close.parquet`, `panel_long.parquet`, and `universe.csv` under `$P1_DATA_DIR/panel_russell3000`, then run:
+Raw and vendor data are intentionally excluded. Place the extended panel at `data/panel_r3000_2007/` and the normalized French files at `data/french/`, or set `P1_DATA_DIR`. Then regenerate the published study:
 
 ```bash
-P1_DATA_DIR=./data P1_RESULTS_DIR=./results make reproduce
+make research
 ```
 
-That command reruns the baseline analysis into `results/published/` and then rebuilds all README figures from the same panel. `make panel` is the separate networked target for downloading a local panel from public sources; `make download` builds the configured fundamental-data cache.
-
-The extended panel and survivorship-bound comparison are separate networked steps:
+To rebuild the French cache, extended panel, survivorship bound, and research outputs:
 
 ```bash
 make french
 make panel-long
 make survivorship
+make reproduce
 ```
 
-`make panel-long` is resumable and writes `build.log`, `coverage_report.json`, `coverage_by_year.csv`, `first_dates.csv`, `first_date_distribution.csv`, and `eligible_count.csv` under `$P1_DATA_DIR/panel_r3000_2007/`. Raw archives and price data remain ignored.
+The first two targets use network sources; `panel-long` is resumable. With the panel and French files already present, `make reproduce` is local and deterministic.
 
-## Methodology highlights
+## Repository layout
 
-- **Signal construction** — the factor is intentionally plain: a cross-sectional 12-1 momentum rank with no fundamental overlays.
-- **Warm-up discipline** — the charts keep the formation window visible instead of trimming away the non-investable period.
-- **Cost realism** — turnover costs are carried through the net series using the published `5 + 2` bps assumption.
-- **Inference discipline** — Sharpe is not shown alone; Newey-West `t = 0.43` and probabilistic Sharpe `0.64` are kept front and center.
-- **Risk framing** — the book is treated as a risk bundle with style, sector, and specific components rather than as a pure alpha stream.
-- **Capacity framing** — the Almgren-Chriss sweep is presented as a bounded what-if exercise, not as a final execution answer.
-- **López de Prado mindset** — the repo favors purged and skeptical framing over in-sample storytelling even when the signal is simple.
-
-## Honest caveats
-
-- The sample is short.
-  The panel runs from `2024-04-19` through `2026-04-17`, which is enough for a realistic first pass but not enough for strong persistence claims.
-- The extended panel is a current-constituent bound.
-  Its 2007–2026 history is built from the current IWV basket, so the comparison with French UMD intentionally combines survivorship and universe bias rather than removing either one.
-- The data is price-only.
-  Richer factors such as earnings surprise, accruals, or quality need point-in-time fundamentals that are not part of this price panel.
-- The Newey-West result is weak.
-  A `0.43` t-statistic is not the profile of a statistically sharp alpha claim.
-- Probabilistic Sharpe is only modestly supportive.
-  A value of `0.64` leaves substantial uncertainty that the observed Sharpe exceeds zero.
-- The IC horizon chart hits a real sample boundary.
-  `252d` forward IC cannot be estimated honestly after respecting the formation window on a roughly two-year panel.
-- The regime split uses a documented fallback.
-  Because the committed bundle does not include VIX or SPY returns, the chart uses realized-vol terciles from an equal-weight Russell proxy.
-- The capacity sweep is still reduced-form.
-  It does not model queue position, venue fragmentation, crowding feedback, or intraday execution shape.
-
-## Project structure
-
-```text
-.
-|-- README.md
-|-- LICENSE
-|-- Makefile
-|-- memo.md
-|-- configs/
-|   |-- p1_config.yaml
-|   `-- p1_real_smoke.yaml
-|-- data/
-|   |-- panel_russell3000/
-|   |   |-- panel_adj_close.parquet
-|   |   |-- panel_long.parquet
-|   |   `-- universe.csv
-|   `-- panel_smoke_100/
-|-- results/
-|   `-- published/
-|       |-- summary.json
-|       |-- risk_decomposition.csv
-|       |-- capacity_curve.csv
-|       |-- capacity_curve.png
-|       |-- survivorship_bound.csv
-|       |-- survivorship_bound.png
-|       `-- figures/
-|-- scripts/
-|   |-- render_readme_figures.py
-|   `-- soak_100.py
-|-- src/
-|   `-- p1/
-|       |-- run_russell_factor_panel.py
-|       |-- run_barra_capacity_report.py
-|       |-- capacity.py
-|       |-- metrics.py
-|       |-- risk_model.py
-|       `-- yf_resilient.py
-`-- tests/
-```
+- `configs/momentum_study.yaml` fixes the registered study parameters.
+- `src/p1/momentum_signals.py` implements raw and residual signals, portfolio formation, and volatility targeting.
+- `src/p1/research_costs.py` implements per-name costs and capacity calculations.
+- `src/p1/momentum_study.py` runs selection, testing, robustness checks, and figure generation.
+- `results/published/` contains the small derived tables and figures.
+- `docs/preregistration.md` records the design fixed before the study run.
+- `memo.md` is the longer research note.
 
 ## References
 
-- Jegadeesh, N. and Titman, S. (1993). *Returns to Buying Winners and Selling Losers: Implications for Stock Market Efficiency*.
-- Bailey, D. H. and Lopez de Prado, M. (2014). *The Deflated Sharpe Ratio*.
-- Lopez de Prado, M. (2018). *Advances in Financial Machine Learning*.
-- Almgren, R. and Chriss, N. (2000). *Optimal Execution of Portfolio Transactions*.
-- MSCI Barra documentation and practitioner literature on cross-sectional multifactor risk models.
-
-## Project context (sister repos)
-
-- [`p2_market_maker`](https://github.com/pdwi2020/p2_market_maker) — Avellaneda-Stoikov style market making with microstructure-aware execution extensions.
-- [`p3_vol_surface`](https://github.com/pdwi2020/p3_vol_surface) — volatility surface dynamics, calibration, and forecasting comparisons.
-- [`p4_stat_arb`](https://github.com/pdwi2020/p4_stat_arb) — statistical arbitrage with multiple-testing control and skeptical validation.
-- [`p5_gpu_mc_exotics`](https://github.com/pdwi2020/p5_gpu_mc_exotics) — GPU Monte Carlo for exotic derivatives under richer stochastic-volatility models.
-
-Taken together, the five repos form a coherent research portfolio.
-
-This repo is the broad-universe cross-sectional equity factor leg of that portfolio.
-
-## Notes on the README figures
-
-The five charts under `results/published/figures/` are generated rather than hand-edited.
-
-They are produced by `scripts/render_readme_figures.py` using only `matplotlib`, `pandas`, and `numpy`.
-
-Published Sharpe and BARRA numbers are sourced from `results/published/summary.json`.
-
-When an exact requested input is not committed, the fallback is documented in the script and surfaced in the chart annotation.
-
-That is why the regime chart uses an equal-weight Russell proxy and why the `252d` IC bar is marked unavailable.
+- Jegadeesh, N., and Titman, S. (1993). “Returns to Buying Winners and Selling Losers: Implications for Stock Market Efficiency.” *Journal of Finance*, 48(1), 65–91.
+- Blitz, D., Huij, J., and Martens, M. (2011). “Residual Momentum.” *Journal of Empirical Finance*, 18(3), 506–521.
+- Barroso, P., and Santa-Clara, P. (2015). “Momentum Has Its Moments.” *Journal of Financial Economics*, 116(1), 111–120.
+- Daniel, K., and Moskowitz, T. J. (2016). “Momentum Crashes.” *Journal of Financial Economics*, 122(2), 221–247.
+- Corwin, S. A., and Schultz, P. (2012). “A Simple Way to Estimate Bid-Ask Spreads from Daily High and Low Prices.” *Journal of Finance*, 67(2), 719–760.
+- Bailey, D. H., and López de Prado, M. (2014). “The Deflated Sharpe Ratio.” *Journal of Portfolio Management*, 40(5), 94–107.
+- Harvey, C. R., Liu, Y., and Zhu, H. (2016). “…and the Cross-Section of Expected Returns.” *Review of Financial Studies*, 29(1), 5–68.
 
 ## License
 
-MIT. See `LICENSE`.
-
-## Data Sources
-
-The download pipeline uses public sources and keeps downloaded data outside version control.
-
-| Source | Use |
-| --- | --- |
-| SEC company tickers and exchange JSON | Seed universe, exchange, and CIK mapping |
-| SEC submissions and companyfacts APIs | Filing metadata and filing-dated balance-sheet fields |
-| Yahoo Finance through `yfinance` | Daily OHLCV, market-cap snapshots, and earnings calendars |
-| iShares IWV holdings | Russell 3000 proxy used by the standalone panel builder |
-| Wikipedia S&P 500 table | Documented fallback universe for the standalone panel builder |
-
-Set `P1_DATA_DIR` to relocate downloaded caches from the default `data/` directory. Set `P1_RESULTS_DIR` to relocate generated outputs from `results/`.
+MIT. See [`LICENSE`](LICENSE).
