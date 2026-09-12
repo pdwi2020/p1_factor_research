@@ -14,6 +14,9 @@ PANEL_LONG_DIR ?= $(P1_DATA_DIR)/panel_r3000_2007
 PANEL_LONG_CACHE_DIR ?= $(P1_DATA_DIR)/cache/yfinance
 PANEL_LONG_START ?= 2007-01-01
 PANEL_LONG_END ?= 2026-04-17
+# Optional: a saved universe file, and OFFLINE=1 to build only from cached bars.
+PANEL_LONG_UNIVERSE ?=
+OFFLINE ?=
 FRENCH_DIR ?= $(P1_DATA_DIR)/french
 SPLITS_DIR ?= $(P1_DATA_DIR)/splits
 RESEARCH_CONFIG ?= configs/momentum_study.yaml
@@ -54,7 +57,9 @@ panel-long:
 		--cache-dir "$(PANEL_LONG_CACHE_DIR)" \
 		--out-dir "$(PANEL_LONG_DIR)" \
 		--strict-universe \
-		--resume
+		--resume \
+		$(if $(PANEL_LONG_UNIVERSE),--universe-csv "$(PANEL_LONG_UNIVERSE)") \
+		$(if $(OFFLINE),--offline)
 
 splits:
 	$(PYTHON) -m p1.splits \

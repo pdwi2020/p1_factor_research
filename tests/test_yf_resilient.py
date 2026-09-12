@@ -153,3 +153,22 @@ def test_empty_dataframe_is_permanent_failure(tmp_path, monkeypatch):
     assert frame.empty
     assert calls["count"] == 1
     assert progress["permanent_failures"]["BAD"] == "empty dataframe"
+
+
+def test_offline_mode_serves_partial_cache_without_network(tmp_path, monkeypatch):
+    calls = {"count": 0}
+
+    def history_fn(ticker, start, end, interval, auto_adjust):
+        calls["count"] += 1
+        return _history_frame(start, end)
+
+    _install_fake_yfinance(monkeypatch, history_fn)
+    ResilientYFinance(cache_dir=tmp_path, jitter=False).download_one("LATE", "2024-02-01", "2024-03-01")
+    offline = ResilientYFinance(cache_dir=tmp_path, jitter=False, offline=True)
+
+    cached = offline.download_one("LATE", "2024-01-01", "2024-03-01")
+    missing = offline.download_one("NONE", "2024-01-01", "2024-03-01")
+
+    assert calls["count"] == 1
+    assert cached.index.min() == pd.Timestamp("2024-02-01")
+    assert missing.empty

@@ -51,8 +51,13 @@ class ResilientYFinance:
         per_host_rate_limit_sec: float = 0.5,
         user_agent: str | None = None,
         jitter: bool = True,
+        offline: bool = False,
     ) -> None:
-        """Initialise the cache directory and progress tracker."""
+        """Initialise the cache directory and progress tracker.
+
+        With ``offline=True`` every request is served from the cache and the
+        network is never used.
+        """
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.progress_path = self.cache_dir / "progress.json"
@@ -62,6 +67,7 @@ class ResilientYFinance:
         self.per_host_rate_limit_sec = per_host_rate_limit_sec
         self.user_agent = user_agent
         self.jitter = jitter
+        self.offline = offline
         self._last_request_monotonic: float | None = None
         self.progress = self._load_progress()
         self._write_progress()
@@ -73,7 +79,7 @@ class ResilientYFinance:
         end_ts = pd.Timestamp(end).normalize()
         cached = self._read_cache(symbol)
 
-        if self._cache_covers(cached, start_ts, end_ts):
+        if self._cache_covers(cached, start_ts, end_ts) or self.offline:
             return self._slice_history(cached, start_ts, end_ts)
 
         retries = 0

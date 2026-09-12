@@ -30,6 +30,17 @@ def _parse_args() -> argparse.Namespace:
         help="Fail instead of falling back when the requested universe source is unavailable.",
     )
     parser.add_argument(
+        "--universe-csv",
+        type=Path,
+        default=None,
+        help="Reuse a saved universe file instead of fetching the current constituents.",
+    )
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Serve every ticker from cache-dir and never use the network.",
+    )
+    parser.add_argument(
         "--resume",
         action="store_true",
         help="Accepted for orchestration compatibility; cached downloads are always reused from cache-dir.",
@@ -65,6 +76,15 @@ def _normalize_universe_rows(universe: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=universe.columns)
 
 
+def load_universe(source: str, strict: bool, universe_csv: Path | None) -> pd.DataFrame:
+    """Read a saved universe when one is supplied; otherwise fetch the requested source."""
+    if universe_csv is not None:
+        raw = pd.read_csv(universe_csv, dtype=str, keep_default_na=False)
+    else:
+        raw = get_universe(source=source, fallback=not strict)
+    return _normalize_universe_rows(raw)
+
+
 def main() -> int:
     args = _parse_args()
     started = time.perf_counter()
@@ -72,11 +92,18 @@ def main() -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     _configure_logging(args.out_dir)
     logger = logging.getLogger(__name__)
-    logger.info("Starting panel build source=%s start=%s end=%s", args.source, args.start, args.end)
-    universe = _normalize_universe_rows(
-        get_universe(source=args.source, fallback=not args.strict_universe)
+    logger.info(
+        "Starting panel build source=%s start=%s end=%s universe_csv=%s offline=%s",
+        args.source,
+        args.start,
+        args.end,
+        args.universe_csv,
+        args.offline,
     )
-    universe.to_csv(args.out_dir / "universe.csv", index=False)
+    universe = load_universe(args.source, args.strict_universe, args.universe_csv)
+    universe_path = args.out_dir / "universe.csv"
+    if args.universe_csv is None or args.universe_csv.resolve() != universe_path.resolve():
+        universe.to_csv(universe_path, index=False)
 
     tickers = universe["ticker"].tolist()
     if args.max_tickers is not None:
@@ -86,6 +113,7 @@ def main() -> int:
         cache_dir=args.cache_dir,
         per_host_rate_limit_sec=0.8,
         max_retries=10,
+        offline=args.offline,
     )
 
     result = build_price_panel(
@@ -105,7 +133,7 @@ def main() -> int:
     elapsed_sec = time.perf_counter() - started
 
     print("PANEL BUILD REPORT")
-    print(f"universe_source: {args.source}")
+    print(f"universe_source: {args.universe_csv or args.source}")
     print(f"tickers_requested: {requested}")
     print(f"tickers_succeeded: {successful}")
     print(f"tickers_failed: {failed}")

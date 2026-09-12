@@ -120,6 +120,8 @@ make reproduce
 
 The first three targets use network sources; `panel-long` and `splits` are resumable. With their inputs present, `make reproduce` is local and deterministic.
 
+To rebuild the panel from the local download cache with the saved universe and no network access, run `make panel-long PANEL_LONG_UNIVERSE=data/panel_r3000_2007/universe.csv OFFLINE=1` and then `make splits`.
+
 ## Repository layout
 
 - `configs/momentum_study.yaml` fixes the registered study parameters.
