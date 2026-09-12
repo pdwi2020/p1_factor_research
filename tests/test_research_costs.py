@@ -18,7 +18,7 @@ def _constant_inputs(index: pd.DatetimeIndex, columns: list[str]) -> dict[str, p
         "half_spread": pd.DataFrame(0.001, index=index, columns=columns),
         "daily_volatility": pd.DataFrame(0.02, index=index, columns=columns),
         "adv": pd.DataFrame(20_000_000.0, index=index, columns=columns),
-        "prices": pd.DataFrame(20.0, index=index, columns=columns),
+        "traded_prices": pd.DataFrame(20.0, index=index, columns=columns),
     }
 
 
@@ -47,6 +47,30 @@ def test_square_root_impact_scales_with_aum() -> None:
     quadrupled = apply_costs(coefficients, aum=40_000_000.0)
 
     assert quadrupled.loc[dates[1], "impact_cost"] == pytest.approx(2.0 * base.loc[dates[1], "impact_cost"])
+
+
+def test_market_inputs_use_traded_prices_for_dollar_volume() -> None:
+    from p1.research_costs import rolling_market_inputs
+
+    dates = pd.bdate_range("2024-01-02", periods=3)
+    adjusted = pd.DataFrame({"A": [5.0, 5.0, 5.0]}, index=dates)
+    traded = pd.DataFrame({"A": [100.0, 100.0, 100.0]}, index=dates)
+    high = adjusted * 1.01
+    low = adjusted * 0.99
+    volume = pd.DataFrame({"A": [1_000.0] * 3}, index=dates)
+
+    _, _, adv = rolling_market_inputs(
+        adjusted,
+        high,
+        low,
+        volume,
+        traded_prices=traded,
+        spread_window=1,
+        volatility_window=2,
+        adv_window=2,
+    )
+
+    assert adv.iloc[-1, 0] == pytest.approx(100_000.0)
 
 
 def test_borrow_tiers_apply_per_short_name() -> None:

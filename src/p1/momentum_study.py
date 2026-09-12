@@ -108,6 +108,8 @@ def load_study_inputs(
     pd.DataFrame,
     pd.DataFrame,
     pd.DataFrame,
+    pd.DataFrame,
+    pd.DataFrame,
     pd.DataFrame | None,
 ]:
     """Load prices and derive all trailing-only market inputs."""
@@ -121,7 +123,10 @@ def load_study_inputs(
     prices.index = pd.DatetimeIndex(pd.to_datetime(prices.index), name="date")
     prices.columns = prices.columns.astype(str)
     prices = prices.sort_index(axis=1)
-    long_panel = pd.read_parquet(long_path, columns=["date", "ticker", "high", "low", "close", "adj_close", "volume"])
+    long_panel = pd.read_parquet(
+        long_path,
+        columns=["date", "ticker", "high", "low", "close", "adj_close", "raw_close", "volume"],
+    )
     long_panel["date"] = pd.to_datetime(long_panel["date"])
     long_panel["ticker"] = long_panel["ticker"].astype(str)
     long_panel = long_panel.loc[long_panel["ticker"].isin(prices.columns)].copy()
@@ -135,6 +140,9 @@ def load_study_inputs(
 
     high = pivot("adjusted_high")
     low = pivot("adjusted_low")
+    raw_close = pivot("raw_close")
+    if not raw_close.notna().any().any():
+        raise ValueError("panel raw_close is empty; run make splits before the study")
     volume = pivot("volume")
     cost_config = config["costs"]
     half_spread, daily_volatility, adv = rolling_market_inputs(
@@ -142,21 +150,70 @@ def load_study_inputs(
         high,
         low,
         volume,
+        traded_prices=raw_close,
         spread_window=int(cost_config["spread_window"]),
         volatility_window=int(cost_config["volatility_window"]),
         adv_window=int(cost_config["average_dollar_volume_window"]),
     )
     portfolio_config = config["portfolio"]
-    eligibility = prices.ge(float(portfolio_config["minimum_price"])) & adv.ge(
+    eligibility = raw_close.ge(float(portfolio_config["minimum_price"])) & adv.ge(
         float(portfolio_config["minimum_average_dollar_volume"])
     )
     eligibility &= half_spread.notna() & daily_volatility.notna()
+    eligibility_changes = eligibility_changes_by_year(
+        prices,
+        raw_close,
+        adv,
+        minimum_price=float(portfolio_config["minimum_price"]),
+        minimum_average_dollar_volume=float(portfolio_config["minimum_average_dollar_volume"]),
+    )
 
     monthly_factors = _load_french_frame(french_dir / "factors_monthly.csv")
     daily_momentum = _load_french_frame(french_dir / "momentum_daily.csv")
     universe_path = panel_dir / "universe.csv"
     universe = pd.read_csv(universe_path) if universe_path.exists() else None
-    return prices, eligibility, half_spread, daily_volatility, adv, monthly_factors, daily_momentum, universe
+    return (
+        prices,
+        raw_close,
+        eligibility,
+        eligibility_changes,
+        half_spread,
+        daily_volatility,
+        adv,
+        monthly_factors,
+        daily_momentum,
+        universe,
+    )
+
+
+def eligibility_changes_by_year(
+    adjusted_prices: pd.DataFrame,
+    raw_prices: pd.DataFrame,
+    adv: pd.DataFrame,
+    *,
+    minimum_price: float,
+    minimum_average_dollar_volume: float,
+) -> pd.DataFrame:
+    """Count name-days changed by replacing adjusted-price thresholds."""
+    liquid = adv.ge(minimum_average_dollar_volume)
+    adjusted = adjusted_prices.ge(minimum_price) & liquid
+    raw = raw_prices.ge(minimum_price) & liquid
+    years = pd.Index(sorted(pd.DatetimeIndex(adjusted.index).year.unique()), name="year")
+    rows: list[dict[str, int]] = []
+    date_years = pd.DatetimeIndex(adjusted.index).year
+    for year in years:
+        selected = date_years == year
+        adjusted_only = int((adjusted.loc[selected] & ~raw.loc[selected]).sum().sum())
+        raw_only = int((raw.loc[selected] & ~adjusted.loc[selected]).sum().sum())
+        rows.append(
+            {
+                "year": int(year),
+                "adjusted_only_name_days": adjusted_only,
+                "raw_only_name_days": raw_only,
+                "total_changed_name_days": adjusted_only + raw_only,
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def build_study_signals(
@@ -193,6 +250,7 @@ def _cost_kwargs(config: dict[str, object]) -> dict[str, float]:
 
 def build_variant_coefficients(
     prices: pd.DataFrame,
+    raw_close: pd.DataFrame,
     signals: dict[str, pd.DataFrame],
     eligibility: pd.DataFrame,
     half_spread: pd.DataFrame,
@@ -223,7 +281,7 @@ def build_variant_coefficients(
                     half_spread,
                     daily_volatility,
                     adv,
-                    prices,
+                    raw_close,
                     **_cost_kwargs(config),
                 )
     return {name: output[name] for name in VARIANT_ORDER}
@@ -496,6 +554,7 @@ def price_only_context_signals(prices: pd.DataFrame, window: int = 126) -> dict[
 
 def build_context_zoo(
     prices: pd.DataFrame,
+    raw_close: pd.DataFrame,
     eligibility: pd.DataFrame,
     half_spread: pd.DataFrame,
     daily_volatility: pd.DataFrame,
@@ -514,7 +573,7 @@ def build_context_zoo(
             half_spread,
             daily_volatility,
             adv,
-            prices,
+            raw_close,
             **_cost_kwargs(config),
         )
         evaluated = apply_costs(
@@ -549,6 +608,7 @@ def build_context_zoo(
 def build_value_weighted_robustness(
     selected: str,
     prices: pd.DataFrame,
+    raw_close: pd.DataFrame,
     signals: dict[str, pd.DataFrame],
     eligibility: pd.DataFrame,
     half_spread: pd.DataFrame,
@@ -585,7 +645,7 @@ def build_value_weighted_robustness(
         half_spread,
         daily_volatility,
         adv,
-        prices,
+        raw_close,
         **_cost_kwargs(config),
     )
     study = config["study"]
@@ -702,7 +762,9 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
     out_dir.mkdir(parents=True, exist_ok=True)
     (
         prices,
+        raw_close,
         eligibility,
+        eligibility_changes,
         half_spread,
         daily_volatility,
         adv,
@@ -713,6 +775,7 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
     signals = build_study_signals(prices, monthly_factors, config)
     coefficients = build_variant_coefficients(
         prices,
+        raw_close,
         signals,
         eligibility,
         half_spread,
@@ -725,10 +788,11 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
     sensitivity = build_cost_sensitivity(coefficients[selected], config)
     capacity = build_capacity_table(coefficients[selected], config)
     crashes = build_crash_table(evaluated_samples, daily_momentum, config)
-    zoo = build_context_zoo(prices, eligibility, half_spread, daily_volatility, adv, config)
+    zoo = build_context_zoo(prices, raw_close, eligibility, half_spread, daily_volatility, adv, config)
     robustness = build_value_weighted_robustness(
         selected,
         prices,
+        raw_close,
         signals,
         eligibility,
         half_spread,
@@ -744,6 +808,7 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
     capacity.to_csv(out_dir / "capacity.csv", index=False)
     crashes.to_csv(out_dir / "crashes.csv", index=False)
     zoo.to_csv(out_dir / "zoo.csv", index=False)
+    eligibility_changes.to_csv(out_dir / "eligibility_changes_by_year.csv", index=False)
     summary = {
         "selected_variant": selected,
         "trial_count": len(VARIANT_ORDER),
@@ -795,6 +860,7 @@ __all__ = [
     "build_study_signals",
     "build_test_table",
     "build_variant_coefficients",
+    "eligibility_changes_by_year",
     "load_study_config",
     "main",
     "price_only_context_signals",

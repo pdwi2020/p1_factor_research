@@ -246,3 +246,20 @@ unique excluded rows because one observation meets two exclusion rules.
 | Raw unscaled monthly net Sharpe | 0.020 | 0.011 |
 | Value-weighted check net Sharpe | 0.386 | 0.375 |
 | Daily survivorship-bound annualized gap | 0.30% | 0.00% |
+
+### 2026-09-12: traded-price thresholds
+
+The first run applied the `$5` eligibility threshold and `$10` hard-borrow
+threshold to split-adjusted closes. That uses information from later splits.
+The corrected implementation reconstructs each traded close from cached split
+histories, uses it for price thresholds and dollar volume, and keeps adjusted
+closes for returns. This changes 125,681 liquid name-days: 118,783 become
+eligible only under the traded-price rule and 6,898 become ineligible.
+
+| Statistic | Bad prints excluded | Traded prices used |
+| --- | ---: | ---: |
+| Selected net Sharpe | 0.026 | -0.021 |
+| Selected Newey-West t-statistic | 0.09 | -0.07 |
+| Raw unscaled monthly net Sharpe | 0.011 | -0.028 |
+| Value-weighted check net Sharpe | 0.375 | 0.329 |
+| Daily survivorship-bound annualized gap | 0.00% | 0.19% |

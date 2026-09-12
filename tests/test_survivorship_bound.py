@@ -104,6 +104,7 @@ def test_run_survivorship_bound_writes_table_and_figure(tmp_path) -> None:
     )
     prices.index.name = "date"
     long_panel = prices.stack().rename("adj_close").rename_axis(index=["date", "ticker"]).reset_index()
+    long_panel["raw_close"] = long_panel["adj_close"]
     long_panel["volume"] = 1_000_000.0
     long_panel.to_parquet(panel_dir / "panel_long.parquet", index=False)
     prices.to_parquet(panel_dir / "panel_adj_close.parquet")

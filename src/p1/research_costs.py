@@ -41,6 +41,7 @@ def rolling_market_inputs(
     low: pd.DataFrame,
     volume: pd.DataFrame,
     *,
+    traded_prices: pd.DataFrame | None = None,
     spread_window: int = 21,
     volatility_window: int = 20,
     adv_window: int = 20,
@@ -51,7 +52,7 @@ def rolling_market_inputs(
         volatility_window,
         min_periods=volatility_window,
     ).std(ddof=1)
-    dollar_volume = prices * volume
+    dollar_volume = (traded_prices if traded_prices is not None else prices) * volume
     adv = dollar_volume.rolling(adv_window, min_periods=adv_window).mean()
     return half_spread, daily_volatility, adv
 
@@ -76,7 +77,7 @@ def daily_cost_coefficients(
     half_spread: pd.DataFrame,
     daily_volatility: pd.DataFrame,
     adv: pd.DataFrame,
-    prices: pd.DataFrame,
+    traded_prices: pd.DataFrame,
     *,
     normal_borrow_rate: float = 0.005,
     hard_borrow_rate: float = 0.03,
@@ -91,7 +92,7 @@ def daily_cost_coefficients(
     spread = _aligned_market_input(half_spread, weights)
     volatility = _aligned_market_input(daily_volatility, weights)
     average_dollar_volume = _aligned_market_input(adv, weights)
-    price = _aligned_market_input(prices, weights)
+    price = _aligned_market_input(traded_prices, weights)
 
     previous = weights.shift(1).fillna(0.0)
     absolute_trades = weights.sub(previous).abs()

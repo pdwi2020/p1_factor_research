@@ -11,7 +11,7 @@ from p1.yf_resilient import ResilientYFinance
 
 
 LOGGER = logging.getLogger(__name__)
-LONG_PANEL_COLUMNS = ["date", "ticker", "open", "high", "low", "close", "adj_close", "volume"]
+LONG_PANEL_COLUMNS = ["date", "ticker", "open", "high", "low", "close", "adj_close", "raw_close", "volume"]
 PRICE_COLUMNS = LONG_PANEL_COLUMNS[2:]
 ELIGIBILITY_COLUMNS = [
     "date",
@@ -31,7 +31,7 @@ BAD_PRINT_COLUMNS = [
     "volume_ratio",
     "next_return",
 ]
-PANEL_PRICE_COLUMNS = ["open", "high", "low", "close", "adj_close"]
+PANEL_PRICE_COLUMNS = ["open", "high", "low", "close", "adj_close", "raw_close"]
 
 
 def _empty_long_panel() -> pd.DataFrame:
@@ -45,6 +45,7 @@ def _empty_long_panel() -> pd.DataFrame:
             "low": pd.Series(dtype="float64"),
             "close": pd.Series(dtype="float64"),
             "adj_close": pd.Series(dtype="float64"),
+            "raw_close": pd.Series(dtype="float64"),
             "volume": pd.Series(dtype="float64"),
         },
         columns=LONG_PANEL_COLUMNS,
@@ -305,9 +306,11 @@ def compute_liquidity_eligibility(
     if window < 1:
         raise ValueError("window must be positive")
 
-    frame = long_panel.loc[:, ["date", "ticker", "adj_close", "volume"]].copy()
+    if "raw_close" not in long_panel.columns:
+        raise ValueError("panel must contain raw_close for price eligibility")
+    frame = long_panel.loc[:, ["date", "ticker", "raw_close", "volume"]].copy()
     frame["date"] = pd.to_datetime(frame["date"])
-    frame["price"] = pd.to_numeric(frame["adj_close"], errors="coerce")
+    frame["price"] = pd.to_numeric(frame["raw_close"], errors="coerce")
     frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce")
     frame = frame.sort_values(["ticker", "date"], kind="stable").reset_index(drop=True)
     frame["dollar_volume"] = frame["price"] * frame["volume"]

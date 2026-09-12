@@ -8,6 +8,7 @@ import pandas as pd
 from p1.deflated_sharpe import deflated_sharpe_ratio
 from p1.momentum_study import (
     VARIANT_ORDER,
+    eligibility_changes_by_year,
     load_study_config,
     price_only_context_signals,
     render_research_figures,
@@ -21,6 +22,32 @@ def test_default_config_fixes_eight_trials() -> None:
     assert int(config["inference"]["trials"]) == 8
     assert len(VARIANT_ORDER) == 8
     assert int(config["selection"]["embargo_weeks"]) >= 4
+
+
+def test_eligibility_changes_are_reported_by_year() -> None:
+    dates = pd.to_datetime(["2019-12-31", "2020-01-02"])
+    adjusted = pd.DataFrame({"A": [2.0, 20.0], "B": [20.0, 2.0]}, index=dates)
+    raw = pd.DataFrame({"A": [20.0, 2.0], "B": [20.0, 20.0]}, index=dates)
+    adv = pd.DataFrame(10_000_000.0, index=dates, columns=["A", "B"])
+
+    changes = eligibility_changes_by_year(
+        adjusted,
+        raw,
+        adv,
+        minimum_price=5.0,
+        minimum_average_dollar_volume=5_000_000.0,
+    ).set_index("year")
+
+    assert changes.loc[2019].to_dict() == {
+        "adjusted_only_name_days": 0,
+        "raw_only_name_days": 1,
+        "total_changed_name_days": 1,
+    }
+    assert changes.loc[2020].to_dict() == {
+        "adjusted_only_name_days": 1,
+        "raw_only_name_days": 1,
+        "total_changed_name_days": 2,
+    }
 
 
 def test_variant_statistics_uses_eight_trial_dsr() -> None:

@@ -28,6 +28,7 @@ def _history_frame(ticker: str, periods: int = 5) -> pd.DataFrame:
             "low": [99.0 + base + offset for offset in range(periods)],
             "close": [100.5 + base + offset for offset in range(periods)],
             "adj_close": [100.25 + base + offset for offset in range(periods)],
+            "raw_close": [100.5 + base + offset for offset in range(periods)],
             "volume": [1_000_000 + offset for offset in range(periods)],
         },
         index=index,
@@ -198,6 +199,7 @@ def test_liquidity_eligibility_is_trailing_only() -> None:
             "date": dates,
             "ticker": "TEST",
             "adj_close": 10.0,
+            "raw_close": 10.0,
             "volume": 600_000.0,
         }
     )
@@ -212,6 +214,27 @@ def test_liquidity_eligibility_is_trailing_only() -> None:
     counts = daily_eligible_count(original)
     assert counts.loc[18, "eligible_names"] == 0
     assert counts.loc[19, "eligible_names"] == 1
+
+
+def test_liquidity_eligibility_uses_raw_close_threshold() -> None:
+    panel = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
+            "ticker": "TEST",
+            "adj_close": [2.0, 20.0],
+            "raw_close": [20.0, 2.0],
+            "volume": 1_000_000.0,
+        }
+    )
+
+    result = compute_liquidity_eligibility(
+        panel,
+        min_price=5.0,
+        min_average_dollar_volume=1.0,
+        window=1,
+    )
+
+    assert result["eligible"].tolist() == [True, False]
 
 
 def test_write_panel_diagnostics_creates_expected_outputs(tmp_path) -> None:
