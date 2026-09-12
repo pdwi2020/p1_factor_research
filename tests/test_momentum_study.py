@@ -10,6 +10,7 @@ from p1.momentum_study import (
     VARIANT_ORDER,
     _variant_weights,
     build_cost_sensitivity,
+    crash_window_label,
     eligibility_changes_by_year,
     load_study_config,
     price_only_context_signals,
@@ -179,9 +180,13 @@ def test_figures_are_rendered_from_saved_artifacts(tmp_path) -> None:
             "event": ["window"] * 3,
             "event_type": ["window"] * 3,
             "variant": ["raw_unscaled_monthly", "raw_scaled_monthly", "residual_unscaled_monthly"],
-            "cumulative_net_return": [-0.2, -0.1, -0.05],
+            "start": ["2020-01-01"] * 3,
+            "end": ["2020-01-31"] * 3,
+            "cumulative_net_return": [-0.2, -0.1, float("nan")],
         }
     ).to_csv(tmp_path / "crashes.csv", index=False)
+    summary["first_live_dates"] = {"residual_unscaled_monthly": "2020-03-02"}
+    (tmp_path / "summary.json").write_text(json.dumps(summary))
 
     render_research_figures(tmp_path)
 
@@ -191,3 +196,10 @@ def test_figures_are_rendered_from_saved_artifacts(tmp_path) -> None:
         "research_cumulative_net.png",
         "research_sharpe_ci.png",
     ]
+
+
+def test_crash_window_labels_follow_the_calendar_span() -> None:
+    assert crash_window_label("2009-03-01", "2009-05-31") == "Mar-May 2009"
+    assert crash_window_label("2020-11-01", "2020-11-30") == "Nov 2020"
+    assert crash_window_label("2022-01-01", "2022-12-31") == "2022"
+    assert crash_window_label("2019-12-01", "2020-02-28") == "Dec 2019-Feb 2020"

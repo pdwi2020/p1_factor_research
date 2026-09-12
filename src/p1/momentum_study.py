@@ -777,6 +777,7 @@ def render_research_figures(out_dir: Path) -> None:
             label=label,
             zorder=3 if is_selected else 2,
         )
+    ax.axhline(1.0, color="black", linewidth=0.8)
     ax.set_title("Test-window cumulative net returns")
     ax.set_ylabel("Growth of one unit")
     ax.grid(alpha=0.25)
@@ -787,10 +788,23 @@ def render_research_figures(out_dir: Path) -> None:
 
     fig, ax = plt.subplots(figsize=(10, 6))
     for leg, group in capacity.groupby("leg", sort=False):
-        ax.plot(group["aum"], group["net_sharpe"], label=leg)
+        ax.plot(group["aum"], group["net_sharpe"], label=leg if leg == "portfolio" else f"{leg} leg")
+    if "break_even_aum" in capacity.columns:
+        break_even = capacity.loc[capacity["leg"].eq("portfolio"), "break_even_aum"].dropna()
+        if not break_even.empty:
+            value = float(break_even.iloc[0])
+            ax.axvline(
+                value,
+                color="grey",
+                linestyle="--",
+                linewidth=1.0,
+                label=f"portfolio break-even {_compact_dollars(value)}",
+            )
     ax.set_xscale("log")
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda value, _: _compact_dollars(value)))
+    ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
     ax.axhline(0.0, color="black", linewidth=0.8)
-    ax.set_xlabel("AUM")
+    ax.set_xlabel("Assets under management")
     ax.set_ylabel("Net annualized Sharpe")
     ax.set_title("Square-root-impact capacity")
     ax.grid(alpha=0.25)
@@ -799,13 +813,52 @@ def render_research_figures(out_dir: Path) -> None:
     fig.savefig(figures / "research_capacity.png", dpi=180)
     plt.close(fig)
 
-    windows = crashes.loc[crashes["event_type"].eq("window")]
-    pivot = windows.pivot(index="event", columns="variant", values="cumulative_net_return")
+    windows = crashes.loc[crashes["event_type"].eq("window")].copy()
+    if {"start", "end"}.issubset(windows.columns):
+        windows["label"] = [
+            crash_window_label(start, end) for start, end in zip(windows["start"], windows["end"], strict=True)
+        ]
+    else:
+        windows["label"] = windows["event"].astype(str)
+    labels = list(dict.fromkeys(windows["label"]))
+    variants = list(dict.fromkeys(windows["variant"]))
+    window_ends = (
+        windows.drop_duplicates("label").set_index("label")["end"]
+        if "end" in windows.columns
+        else pd.Series(dtype=object)
+    )
+    first_live_dates = summary.get("first_live_dates", {})
+    width = 0.8 / len(variants)
+    centers = np.arange(len(labels))
     fig, ax = plt.subplots(figsize=(11, 6))
-    pivot.plot(kind="bar", ax=ax)
+    for offset, variant in enumerate(variants):
+        values = (
+            windows.loc[windows["variant"].eq(variant)]
+            .set_index("label")["cumulative_net_return"]
+            .reindex(labels)
+            .to_numpy(dtype=float)
+        )
+        positions = centers + (offset - (len(variants) - 1) / 2.0) * width
+        # Reuse each variant's colour from the cumulative-return figure.
+        color = f"C{VARIANT_ORDER.index(variant)}" if variant in VARIANT_ORDER else None
+        ax.bar(positions, np.nan_to_num(values), width=width, label=variant, color=color)
+        live_from = first_live_dates.get(variant)
+        for position, value, label in zip(positions, values, labels, strict=True):
+            if np.isfinite(value):
+                continue
+            starts_later = (
+                live_from is not None
+                and label in window_ends.index
+                and pd.Timestamp(live_from) > pd.Timestamp(window_ends[label])
+            )
+            note = f"not live until {pd.Timestamp(live_from):%b %Y}" if starts_later else "no positions"
+            ax.text(position, 0.01, note, rotation=90, ha="center", va="bottom", fontsize=8)
+    ax.set_xticks(centers, labels=labels)
     ax.axhline(0.0, color="black", linewidth=0.8)
+    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0))
     ax.set_ylabel("Cumulative net return")
     ax.set_title("Registered crash windows")
+    ax.grid(axis="y", alpha=0.25)
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(figures / "research_crashes.png", dpi=180)
@@ -815,16 +868,52 @@ def render_research_figures(out_dir: Path) -> None:
     sharpe = test_table["net_annualized_sharpe"].to_numpy(dtype=float)
     lower = test_table["net_sharpe_ci_lower"].to_numpy(dtype=float)
     upper = test_table["net_sharpe_ci_upper"].to_numpy(dtype=float)
+    is_selected = test_table["variant"].eq(selected).to_numpy()
     fig, ax = plt.subplots(figsize=(12, 6))
-    ax.errorbar(positions, sharpe, yerr=np.vstack([sharpe - lower, upper - sharpe]), fmt="o", capsize=4)
+    for mask, color, label in ((~is_selected, "tab:blue", "other variants"), (is_selected, "tab:green", "selected variant")):
+        if mask.any():
+            ax.errorbar(
+                positions[mask],
+                sharpe[mask],
+                yerr=np.vstack([sharpe[mask] - lower[mask], upper[mask] - sharpe[mask]]),
+                fmt="o",
+                capsize=4,
+                color=color,
+                label=label,
+            )
     ax.axhline(0.0, color="black", linewidth=0.8)
     ax.set_xticks(positions, labels=test_table["variant"], rotation=35, ha="right")
+    for tick, selected_tick in zip(ax.get_xticklabels(), is_selected, strict=True):
+        if selected_tick:
+            tick.set_fontweight("bold")
     ax.set_ylabel("Annualized net Sharpe")
-    ax.set_title("Test-window Sharpe and 95% intervals")
+    ax.set_title("Test-window net Sharpe and 95% intervals")
     ax.grid(alpha=0.25)
+    ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(figures / "research_sharpe_ci.png", dpi=180)
     plt.close(fig)
+
+
+def crash_window_label(start: str, end: str) -> str:
+    """Name a crash window by its calendar span, for example "Mar-May 2009"."""
+    first, last = pd.Timestamp(start), pd.Timestamp(end)
+    if first.year == last.year and (first.month, last.month) == (1, 12):
+        return str(first.year)
+    if first.year == last.year and first.month == last.month:
+        return first.strftime("%b %Y")
+    if first.year == last.year:
+        return f"{first.strftime('%b')}-{last.strftime('%b %Y')}"
+    return f"{first.strftime('%b %Y')}-{last.strftime('%b %Y')}"
+
+
+def _compact_dollars(value: float) -> str:
+    """Format a dollar amount compactly, for example $12.9M or $1B."""
+    if abs(value) >= 1e9:
+        return f"${value / 1e9:.3g}B"
+    if abs(value) >= 1e6:
+        return f"${value / 1e6:.3g}M"
+    return f"${value:,.0f}"
 
 
 def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Path) -> dict[str, object]:
@@ -899,6 +988,10 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
     write_csv(crashes, out_dir / "crashes.csv", index=False)
     write_csv(zoo, out_dir / "zoo.csv", index=False)
     write_csv(eligibility_changes, out_dir / "eligibility_changes_by_year.csv", index=False)
+    first_live_dates = {
+        name: frame.index[frame["gross_exposure"].gt(0.0)].min().date().isoformat()
+        for name, frame in coefficients.items()
+    }
     summary = {
         "selected_variant": selected,
         "trial_count": len(VARIANT_ORDER),
@@ -906,6 +999,7 @@ def run_study(panel_dir: Path, french_dir: Path, out_dir: Path, config_path: Pat
         "selection_sharpe_variance": sharpe_variance,
         "selection_window": [str(config["study"]["selection_start"]), str(config["study"]["selection_end"])],
         "test_window": [str(config["study"]["test_start"]), str(config["study"]["test_end"])],
+        "first_live_dates": first_live_dates,
         "dollar_volume_weighted_robustness": robustness,
         "cumulative_net_returns": _cumulative_payload(
             {
