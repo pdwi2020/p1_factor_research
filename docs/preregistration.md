@@ -352,3 +352,24 @@ precision. This output-only correction does not change the calculated values.
 | Selected Newey-West t-statistic | -0.072 | -0.072 |
 | Raw unscaled monthly net Sharpe | -0.028 | -0.028 |
 | Residual unscaled monthly net Sharpe | -0.197 | -0.197 |
+
+### 2026-09-12: dollar-volume basis
+
+The traded-price correction also multiplied the reconstructed traded close by
+vendor volume. Vendor volume is split-adjusted, so that product overstated
+dollar volume by every later forward split and understated it by every later
+reverse split. For example, NVDA's mean daily dollar volume in June 2010 was
+computed as $7,234M, against $181M actually traded. Dollar volume now
+multiplies the split-adjusted close by the split-adjusted volume, which equals
+traded dollar volume on every date. Traded closes remain the input for the `$5`
+and `$10` price thresholds. The correction changes the `$5M` liquidity decision
+on 157,508 panel name-days, or 1.7% of the panel.
+
+| Statistic | Traded-close dollar volume | Split-invariant dollar volume |
+| --- | ---: | ---: |
+| Selected net Sharpe | -0.021 | 0.003 |
+| Selected Newey-West t-statistic | -0.07 | 0.01 |
+| Raw unscaled monthly net Sharpe | -0.028 | -0.015 |
+| Dollar-volume-weighted check net Sharpe | 0.332 | 0.263 |
+| Portfolio break-even AUM | $5.52M | $10.63M |
+| Daily survivorship-bound annualized gap | 0.23% | -0.05% |

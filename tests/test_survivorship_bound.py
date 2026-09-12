@@ -115,6 +115,7 @@ def test_run_survivorship_bound_writes_table_and_figure(tmp_path) -> None:
     prices.index.name = "date"
     long_panel = prices.stack().rename("adj_close").rename_axis(index=["date", "ticker"]).reset_index()
     long_panel["raw_close"] = long_panel["adj_close"]
+    long_panel["close"] = long_panel["adj_close"]
     long_panel["volume"] = long_panel["ticker"].map(
         {"SL": 1_000_000.0, "SN": 1_000_000.0, "SW": 1_000_000.0,
          "BL": 100_000_000.0, "BN": 100_000_000.0, "BW": 100_000_000.0}

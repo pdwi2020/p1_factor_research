@@ -199,6 +199,7 @@ def test_liquidity_eligibility_is_trailing_only() -> None:
             "date": dates,
             "ticker": "TEST",
             "adj_close": 10.0,
+            "close": 10.0,
             "raw_close": 10.0,
             "volume": 600_000.0,
         }
@@ -222,6 +223,7 @@ def test_liquidity_eligibility_uses_raw_close_threshold() -> None:
             "date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
             "ticker": "TEST",
             "adj_close": [2.0, 20.0],
+            "close": [2.0, 20.0],
             "raw_close": [20.0, 2.0],
             "volume": 1_000_000.0,
         }
@@ -235,6 +237,36 @@ def test_liquidity_eligibility_uses_raw_close_threshold() -> None:
     )
 
     assert result["eligible"].tolist() == [True, False]
+
+
+def test_liquidity_dollar_volume_is_continuous_across_splits() -> None:
+    # FWD splits 4:1 and REV reverse-splits 1:10 on the third day. Both trade
+    # $100,000 a day; the vendor close and volume are split-adjusted and flat.
+    dates = pd.bdate_range("2024-01-02", periods=5)
+    panel = pd.concat(
+        [
+            pd.DataFrame(
+                {"date": dates, "ticker": "FWD", "close": 25.0, "volume": 4_000.0,
+                 "raw_close": [100.0, 100.0, 25.0, 25.0, 25.0]}
+            ),
+            pd.DataFrame(
+                {"date": dates, "ticker": "REV", "close": 20.0, "volume": 5_000.0,
+                 "raw_close": [2.0, 2.0, 20.0, 20.0, 20.0]}
+            ),
+        ],
+        ignore_index=True,
+    )
+
+    result = compute_liquidity_eligibility(
+        panel,
+        min_price=5.0,
+        min_average_dollar_volume=50_000.0,
+        window=2,
+    )
+
+    average = result["average_dollar_volume_20d"].dropna()
+    assert average.tolist() == [100_000.0] * 8
+    assert result.loc[result["ticker"].eq("REV"), "eligible"].tolist() == [False, False, True, True, True]
 
 
 def test_write_panel_diagnostics_creates_expected_outputs(tmp_path) -> None:

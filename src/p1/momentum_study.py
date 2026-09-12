@@ -143,6 +143,7 @@ def load_study_inputs(
     raw_close = pivot("raw_close")
     if not raw_close.notna().any().any():
         raise ValueError("panel raw_close is empty; run make splits before the study")
+    split_adjusted_close = pivot("close")
     volume = pivot("volume")
     cost_config = config["costs"]
     half_spread, daily_volatility, adv = rolling_market_inputs(
@@ -150,7 +151,7 @@ def load_study_inputs(
         high,
         low,
         volume,
-        traded_prices=raw_close,
+        volume_prices=split_adjusted_close,
         spread_window=int(cost_config["spread_window"]),
         volatility_window=int(cost_config["volatility_window"]),
         adv_window=int(cost_config["average_dollar_volume_window"]),

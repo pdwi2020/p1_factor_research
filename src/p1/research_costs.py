@@ -41,18 +41,22 @@ def rolling_market_inputs(
     low: pd.DataFrame,
     volume: pd.DataFrame,
     *,
-    traded_prices: pd.DataFrame | None = None,
+    volume_prices: pd.DataFrame | None = None,
     spread_window: int = 21,
     volatility_window: int = 20,
     adv_window: int = 20,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Return half-spread, daily volatility, and average dollar volume."""
+    """Return half-spread, daily volatility, and average dollar volume.
+
+    ``volume_prices`` must share the split basis of ``volume``: split-adjusted
+    closes times split-adjusted volume equal traded dollar volume on every date.
+    """
     half_spread = corwin_schultz_half_spread(high, low, smoothing_days=spread_window)
     daily_volatility = prices.pct_change(fill_method=None).rolling(
         volatility_window,
         min_periods=volatility_window,
     ).std(ddof=1)
-    dollar_volume = (traded_prices if traded_prices is not None else prices) * volume
+    dollar_volume = (volume_prices if volume_prices is not None else prices) * volume
     adv = dollar_volume.rolling(adv_window, min_periods=adv_window).mean()
     return half_spread, daily_volatility, adv
 

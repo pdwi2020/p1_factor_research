@@ -302,18 +302,24 @@ def compute_liquidity_eligibility(
     min_average_dollar_volume: float = 5_000_000.0,
     window: int = 20,
 ) -> pd.DataFrame:
-    """Compute price and trailing-dollar-volume eligibility without future data."""
+    """Compute price and trailing-dollar-volume eligibility without future data.
+
+    The price screen uses the traded close. Dollar volume multiplies the
+    split-adjusted close by the split-adjusted volume, which equals traded
+    dollar volume on every date.
+    """
     if window < 1:
         raise ValueError("window must be positive")
 
-    if "raw_close" not in long_panel.columns:
-        raise ValueError("panel must contain raw_close for price eligibility")
-    frame = long_panel.loc[:, ["date", "ticker", "raw_close", "volume"]].copy()
+    missing = {"raw_close", "close", "volume"}.difference(long_panel.columns)
+    if missing:
+        raise ValueError(f"panel missing eligibility inputs: {sorted(missing)}")
+    frame = long_panel.loc[:, ["date", "ticker", "raw_close", "close", "volume"]].copy()
     frame["date"] = pd.to_datetime(frame["date"])
     frame["price"] = pd.to_numeric(frame["raw_close"], errors="coerce")
     frame["volume"] = pd.to_numeric(frame["volume"], errors="coerce")
     frame = frame.sort_values(["ticker", "date"], kind="stable").reset_index(drop=True)
-    frame["dollar_volume"] = frame["price"] * frame["volume"]
+    frame["dollar_volume"] = pd.to_numeric(frame["close"], errors="coerce") * frame["volume"]
     frame["average_dollar_volume_20d"] = frame.groupby("ticker", sort=False)[
         "dollar_volume"
     ].transform(lambda values: values.rolling(window=window, min_periods=window).mean())

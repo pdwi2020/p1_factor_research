@@ -62,28 +62,43 @@ def test_spread_multiplier_scales_spread_cost_only() -> None:
     assert halved.loc[dates[1], "borrow_cost"] == pytest.approx(primary.loc[dates[1], "borrow_cost"])
 
 
-def test_market_inputs_use_traded_prices_for_dollar_volume() -> None:
+def test_dollar_volume_is_continuous_across_splits() -> None:
     from p1.research_costs import rolling_market_inputs
 
-    dates = pd.bdate_range("2024-01-02", periods=3)
-    adjusted = pd.DataFrame({"A": [5.0, 5.0, 5.0]}, index=dates)
-    traded = pd.DataFrame({"A": [100.0, 100.0, 100.0]}, index=dates)
-    high = adjusted * 1.01
-    low = adjusted * 0.99
-    volume = pd.DataFrame({"A": [1_000.0] * 3}, index=dates)
+    # Both names trade $100,000 a day. FWD splits 4:1 and REV reverse-splits 1:10 on
+    # the third day; the vendor series are split-adjusted, so close and volume are flat.
+    dates = pd.bdate_range("2024-01-02", periods=5)
+    split_adjusted_close = pd.DataFrame({"FWD": [25.0] * 5, "REV": [20.0] * 5}, index=dates)
+    split_adjusted_volume = pd.DataFrame({"FWD": [4_000.0] * 5, "REV": [5_000.0] * 5}, index=dates)
+    traded_close = pd.DataFrame(
+        {"FWD": [100.0, 100.0, 25.0, 25.0, 25.0], "REV": [2.0, 2.0, 20.0, 20.0, 20.0]},
+        index=dates,
+    )
 
     _, _, adv = rolling_market_inputs(
-        adjusted,
-        high,
-        low,
-        volume,
-        traded_prices=traded,
+        split_adjusted_close,
+        split_adjusted_close * 1.01,
+        split_adjusted_close * 0.99,
+        split_adjusted_volume,
+        volume_prices=split_adjusted_close,
+        spread_window=1,
+        volatility_window=2,
+        adv_window=2,
+    )
+    _, _, traded_basis_adv = rolling_market_inputs(
+        split_adjusted_close,
+        split_adjusted_close * 1.01,
+        split_adjusted_close * 0.99,
+        split_adjusted_volume,
+        volume_prices=traded_close,
         spread_window=1,
         volatility_window=2,
         adv_window=2,
     )
 
-    assert adv.iloc[-1, 0] == pytest.approx(100_000.0)
+    assert adv.iloc[1:].to_numpy() == pytest.approx(np.full((4, 2), 100_000.0))
+    assert traded_basis_adv.loc[dates[1], "FWD"] == pytest.approx(400_000.0)
+    assert traded_basis_adv.loc[dates[1], "REV"] == pytest.approx(10_000.0)
 
 
 def test_borrow_tiers_apply_per_short_name() -> None:
